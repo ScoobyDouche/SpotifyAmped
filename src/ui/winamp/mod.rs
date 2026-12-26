@@ -795,6 +795,14 @@ fn shade_bar(
     vis_moving
 }
 
+/// Follows a page opened from here to where it shows: the mini player gives
+/// way to the big window, while the one window has the library beside it.
+fn follow_page(app: &mut App) {
+    if !app.one_window {
+        app.actions.push(Action::ToggleWinampWindow);
+    }
+}
+
 /// What the logos do: fold the library away beside the docked player and
 /// bring it back, or go back to the big window that has it.
 fn logo_action(_: &App) -> Action {
@@ -978,7 +986,7 @@ fn options_menu(app: &mut App, ui: &mut Ui, unit: f32) {
         } else {
             Page::Settings
         }));
-        app.actions.push(Action::ToggleWinampWindow);
+        follow_page(app);
     }
     if !app.one_window && ui.button(gettext(locale, "Big window").as_ref()).clicked() {
         app.actions.push(Action::ToggleWinampWindow);
@@ -1124,7 +1132,7 @@ fn clutter_bar(app: &mut App, view: &mut View, now: Option<&NowPlaying>) {
         } else if let Some(id) = &now.show_id {
             app.actions.push(Action::Open(Page::Show(id.clone())));
         }
-        app.actions.push(Action::ToggleWinampWindow);
+        follow_page(app);
     }
     // D goes round every size, 1x to 4x: 1x is the skin pixel for pixel
     // on a display without scaling.

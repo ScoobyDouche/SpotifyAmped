@@ -790,11 +790,11 @@ fn add_menu(app: &mut App, ui: &mut egui::Ui) {
         .clicked()
     {
         app.actions.push(Action::FocusSearch);
-        app.actions.push(Action::ToggleWinampWindow);
+        super::follow_page(app);
     }
     if ui.button(gettext(locale, "Liked Songs").as_ref()).clicked() {
         app.actions.push(Action::Open(Page::LikedSongs));
-        app.actions.push(Action::ToggleWinampWindow);
+        super::follow_page(app);
     }
 }
 
@@ -882,13 +882,13 @@ fn misc_menu(app: &mut App, ui: &mut egui::Ui, rows: &[Row]) {
         && ui.button(gettext(locale, "Song info").as_ref()).clicked()
     {
         app.actions.push(Action::Open(Page::Album(album.clone())));
-        app.actions.push(Action::ToggleWinampWindow);
+        super::follow_page(app);
     }
     if let Some(artist) = &row.artist_id
         && ui.button(gettext(locale, "Artist").as_ref()).clicked()
     {
         app.actions.push(Action::Open(Page::Artist(artist.clone())));
-        app.actions.push(Action::ToggleWinampWindow);
+        super::follow_page(app);
     }
 }
 

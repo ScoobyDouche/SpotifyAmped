@@ -72,6 +72,9 @@ pub struct SkinSearch {
     asked: Option<String>,
     pub found: Vec<Found>,
     pub total: usize,
+    /// How many pages of results came in. Not told from `found`, which leaves
+    /// out repeats.
+    pages: usize,
     pub problem: Option<Problem>,
     searching: Option<Searching>,
     fetching: Option<Fetching>,
@@ -95,7 +98,7 @@ impl SkinSearch {
     }
 
     pub fn has_more(&self) -> bool {
-        !self.stale() && self.found.len() < self.total
+        !self.stale() && self.pages * PAGE_SIZE < self.total
     }
 
     /// Searches for what is typed, or the most popular skins for nothing.
@@ -103,14 +106,19 @@ impl SkinSearch {
         self.asked = Some(self.query.trim().to_owned());
         self.found.clear();
         self.total = 0;
+        self.pages = 0;
         self.ask(1, false, proxy, ctx);
     }
 
     /// Asks for the next results of the same search.
     pub fn more(&mut self, proxy: ProxyConfig, ctx: &egui::Context) {
         if self.searching.is_none() && self.has_more() {
-            self.ask(self.found.len() / PAGE_SIZE + 1, true, proxy, ctx);
+            self.ask(self.next_page(), true, proxy, ctx);
         }
+    }
+
+    fn next_page(&self) -> usize {
+        self.pages + 1
     }
 
     fn ask(&mut self, page: usize, more: bool, proxy: ProxyConfig, ctx: &egui::Context) {
@@ -144,7 +152,9 @@ impl SkinSearch {
                 Ok(answer) => {
                     if !more {
                         self.found.clear();
+                        self.pages = 0;
                     }
+                    self.pages += 1;
                     for found in answer.found {
                         // The order can shift between two pages.
                         if !self.found.iter().any(|kept| kept.id == found.id) {
@@ -176,6 +186,7 @@ impl SkinSearch {
     pub fn show_results(&mut self, query: &str, found: Vec<Found>, total: usize) {
         self.query = query.to_owned();
         self.asked = Some(query.to_owned());
+        self.pages = found.len().div_ceil(PAGE_SIZE);
         self.found = found;
         self.total = total;
         self.searching = None;
@@ -585,6 +596,36 @@ mod tests {
         assert_eq!(file_name(r"a\b:c.zip"), "b_c.wsz");
         assert_eq!(file_name("...wsz"), "skin.wsz");
         assert_eq!(file_name(".hidden.wsz"), "hidden.wsz");
+    }
+
+    /// Results left out of a page, as repeats or with odd ids, do not make
+    /// the search ask for that page again.
+    #[test]
+    fn a_short_page_is_followed_by_the_next_one() {
+        let mut search = SkinSearch::default();
+        let ctx = egui::Context::default();
+        search.asked = Some(String::new());
+        let page = |search: &mut SkinSearch, more: bool, ids: std::ops::Range<usize>| {
+            let (sender, answer) = mpsc::channel();
+            let found = ids
+                .map(|id| Found {
+                    id: format!("skin{id}"),
+                    title: String::new(),
+                })
+                .collect();
+            sender.send(Ok(Answer { total: 130, found })).unwrap();
+            search.searching = Some(Searching { more, answer });
+            search.poll();
+        };
+        page(&mut search, false, 0..59);
+        assert_eq!((search.next_page(), search.has_more()), (2, true));
+        page(&mut search, true, 57..117);
+        assert_eq!(search.found.len(), 117);
+        assert_eq!((search.next_page(), search.has_more()), (3, true));
+        page(&mut search, true, 117..125);
+        assert!(!search.has_more(), "that was the last page");
+        search.more(ProxyConfig::Off, &ctx);
+        assert!(!search.searching());
     }
 
     #[test]

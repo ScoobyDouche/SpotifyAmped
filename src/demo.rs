@@ -9830,6 +9830,38 @@ mod tests {
         app.backend.shutdown();
     }
 
+    /// The player's buttons that open a page leave the library showing it,
+    /// whether it was folded away or not.
+    #[test]
+    fn the_players_pages_open_where_they_can_be_seen() {
+        use crate::settings::Fold;
+        use crate::skin::layout;
+        let size = egui::vec2(1400.0, 900.0);
+        let (ctx, mut app) = accessible_app("docked-song-info");
+        for fold in [Fold::None, Fold::Library] {
+            app.open(Page::Home);
+            app.settings.fold = fold;
+            let size = if fold == Fold::None {
+                size
+            } else {
+                egui::vec2(550.0, 900.0)
+            };
+            for _ in 0..3 {
+                docked_frame(&ctx, &mut app, size);
+            }
+            let unit = app.winamp.docked.expect("it is docked").unit;
+            let info = layout::CLUTTER_I;
+            let at = egui::pos2(
+                (info.x as f32 + info.width as f32 / 2.0) * unit,
+                (info.y as f32 + info.height as f32 / 2.0) * unit,
+            );
+            docked_click(&ctx, &mut app, size, at);
+            assert!(matches!(app.page(), Page::Album(_)), "{:?}", app.page());
+            assert_eq!(app.settings.fold, Fold::None, "from {fold:?}");
+        }
+        app.backend.shutdown();
+    }
+
     /// The player's own buttons keep the one window: its logo hides the
     /// library and Eject, which opened files, looks for music.
     #[test]

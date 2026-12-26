@@ -5819,7 +5819,6 @@ impl App {
         self.one_window || self.settings.winamp_window
     }
 
-    /// Whether the skin's playlist is on screen, showing the queue.
     /// Whether the Winamp player is on the left of this window. Full screen
     /// lyrics cover it, and it can be folded away.
     pub fn docked(&self) -> bool {
@@ -5861,6 +5860,7 @@ impl App {
         }
     }
 
+    /// Whether the skin's playlist is on screen, showing the queue.
     fn winamp_playlist_shown(&self) -> bool {
         self.wears_skin() && self.settings.playlist_open
     }
@@ -15963,7 +15963,13 @@ impl App {
         }
         if matches!(
             &action,
-            Action::Open(_) | Action::FocusSearch | Action::Search(_) | Action::ToggleFriendsPanel
+            Action::Open(_)
+                | Action::OpenSongRadio { .. }
+                | Action::OpenUri(_)
+                | Action::OpenLink(_)
+                | Action::FocusSearch
+                | Action::Search(_)
+                | Action::ToggleFriendsPanel
         ) {
             self.unfold_library();
         }
@@ -25549,7 +25555,15 @@ mod tests {
         assert!(!app.settings.winamp_window && !app.switch_intent);
         app.apply(Action::ToggleWinampWindow, &ctx);
         assert_eq!(app.settings.fold, Fold::None);
-        for action in [Action::Open(Page::Settings), Action::FocusSearch] {
+        for action in [
+            Action::Open(Page::Settings),
+            Action::FocusSearch,
+            Action::OpenSongRadio {
+                uri: "spotify:track:one".into(),
+                track: Box::default(),
+            },
+            Action::OpenUri("spotify:album:one".into()),
+        ] {
             app.settings.fold = Fold::Library;
             app.apply(action, &ctx);
             assert_eq!(app.settings.fold, Fold::None);

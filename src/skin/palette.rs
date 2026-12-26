@@ -5,7 +5,7 @@
 
 use egui::Color32;
 
-use super::{Rgb, Sheet, Skin, generic};
+use super::{Rgb, Skin};
 use crate::theme::Palette;
 
 /// What body text needs against its background, and what large or passing
@@ -80,10 +80,7 @@ pub fn from_skin(skin: &Skin) -> Palette {
         style.current,
         style.normal_background,
         style.selected_background,
-        // Only the skin's own: the built-in one's grey fits no other colours.
-        skin.has(Sheet::GenEx)
-            .then(|| generic::window_background(skin.sheet(Sheet::GenEx)))
-            .flatten(),
+        skin.window_background(),
     )
 }
 

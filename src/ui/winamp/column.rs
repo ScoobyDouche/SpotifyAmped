@@ -6,8 +6,8 @@ use egui::{Color32, Frame, Ui, Vec2, ViewportCommand, vec2};
 
 use crate::app::App;
 use crate::settings::{Fold, Settings};
+use crate::skin::Skin;
 use crate::skin::layout;
-use crate::skin::{Sheet, Skin, generic};
 use crate::winamp::MAX_SCALE;
 
 /// How the player fits the column's side of the window.
@@ -178,8 +178,9 @@ pub fn alone(app: &mut App, ui: &mut Ui) {
 
 /// What shows in the column where no section is: the skin's own window
 /// background.
-fn background(skin: &Skin) -> Color32 {
-    let [r, g, b] = generic::window_background(skin.sheet(Sheet::GenEx))
+pub(crate) fn background(skin: &Skin) -> Color32 {
+    let [r, g, b] = skin
+        .window_background()
         .unwrap_or(skin.playlist.normal_background);
     Color32::from_rgb(r, g, b)
 }

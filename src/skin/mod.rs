@@ -368,6 +368,12 @@ impl Skin {
         self.sheets.contains_key(&sheet)
     }
 
+    /// The background of the skin's generic windows, when it says: the
+    /// built-in skin's stands in for other sheets, but not for a colour.
+    pub fn window_background(&self) -> Option<Rgb> {
+        generic::window_background(self.sheets.get(&Sheet::GenEx)?)
+    }
+
     /// Whether the time display can take its blank cell and minus sign
     /// from the skin's own digits, rather than borrowing a bar of the 2.
     pub fn has_extended_digits(&self) -> bool {
@@ -787,6 +793,9 @@ mod tests {
         let palette = palette::from_skin(&skin);
         assert_eq!(palette.window, egui::Color32::WHITE);
         assert!(palette.panel.r() >= 230, "{:?}", palette.panel);
+        // Nor of the empty space under the player.
+        let empty = crate::ui::winamp::column::background(&skin);
+        assert_eq!(empty, egui::Color32::WHITE);
     }
 
     #[test]
