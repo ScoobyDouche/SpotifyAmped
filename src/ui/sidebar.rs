@@ -1078,6 +1078,19 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
     {
         app.actions.push(Action::FocusSearch);
     }
+    // The skin is the whole app's look here, so its shop has a door.
+    if app.one_window
+        && nav_row(
+            ui,
+            &palette,
+            Icon::Sparkles,
+            &gettext(locale, "Skins"),
+            page == Page::Skins,
+        )
+        .clicked()
+    {
+        app.actions.push(Action::Open(Page::Skins));
+    }
     ui.add_space(10.0);
     ui.painter().hline(
         ui.max_rect().x_range().shrink(4.0),

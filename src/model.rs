@@ -137,6 +137,8 @@ pub enum Page {
     /// seed's URI.
     Radio(String),
     Queue,
+    /// The skins there are, and a search for more.
+    Skins,
     Settings,
 }
 
@@ -159,6 +161,7 @@ impl Page {
             Page::Show(id) => format!("show:{id}"),
             Page::Radio(seed) => format!("radio:{seed}"),
             Page::Queue => "queue".into(),
+            Page::Skins => "skins".into(),
             Page::Settings => "settings".into(),
         }
     }
@@ -175,6 +178,7 @@ impl Page {
             "podcasts" => Page::Podcasts,
             "episodes" => Page::Episodes,
             "queue" => Page::Queue,
+            "skins" => Page::Skins,
             "settings" => Page::Settings,
             other => {
                 let (kind, id) = other.split_once(':')?;
@@ -1640,6 +1644,12 @@ pub enum Action {
     },
     /// Select a skin, or the built-in skin for `None`.
     SetSkin(Option<String>),
+    /// Search the skin collection for what is typed, or get more results.
+    SearchSkins {
+        more: bool,
+    },
+    /// Download a skin from the collection, by its id, and wear it.
+    WearFoundSkin(String),
     /// Install and select a skin file.
     InstallSkin(std::path::PathBuf),
     /// Screen pixels per skin pixel in the Winamp window.

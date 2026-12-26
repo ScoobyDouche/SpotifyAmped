@@ -1340,6 +1340,9 @@ pub struct App {
     pub update_receipt: Option<fastframe_update::Receipt>,
     held_update: Option<HeldUpdate>,
     /// Winamp window state and active skin.
+    pub skin_search: crate::skin_search::SkinSearch,
+    /// What `note_scope` last wrote down.
+    scope_note: Option<String>,
     pub winamp: crate::winamp::WinampState,
     /// The spectrum behind the player bar, when that is chosen.
     pub player_bar_analyser: crate::vis::WideAnalyser,
@@ -2031,6 +2034,8 @@ impl App {
             update_receipt: None,
             held_update: None,
             winamp: crate::winamp::WinampState::new(session.winamp_pos, tap, eq),
+            skin_search: crate::skin_search::SkinSearch::default(),
+            scope_note: None,
             player_bar_analyser: crate::vis::WideAnalyser::default(),
             pixels_per_point: 1.0,
         };
@@ -2553,6 +2558,40 @@ impl App {
         (cfg!(target_os = "linux") && self.settings.soloist_enabled && self.soloist_audio)
             .then(|| self.backend.soloist_output_volume.route_percent())
             .flatten()
+    }
+
+    /// Writes down why the docked visualiser moves or stays flat, whenever
+    /// the reason changes: what it needs is spread over several services.
+    pub fn note_scope(&mut self, now: Option<&NowPlaying>) {
+        let Some(now) = now.filter(|now| now.playing) else {
+            return;
+        };
+        let own = self.soloist_device_id.as_ref();
+        let remote = self
+            .remote
+            .as_ref()
+            .and_then(|remote| remote.state.device.as_ref())
+            .and_then(|device| device.id.as_ref());
+        let heard = self.winamp.tap.window(4096, 0).iter().any(|v| *v != 0.0);
+        // No ids: only how they compare.
+        let note = format!(
+            "visualiser {:?}: sounding {}, heard {heard}, local {}, soloist audio {}, soloist ready {}, \
+             soloist known {}, targets it {}, chosen is it {:?}, playing is it {:?}, built-in active {}",
+            self.settings.vis,
+            self.visualizer_sounding(Some(now)),
+            now.local,
+            self.soloist_audio,
+            matches!(self.soloist_status, crate::soloist::Status::Ready { .. }),
+            own.is_some(),
+            self.targets_own_soloist(),
+            self.selected_device.as_ref().map(|id| Some(id) == own),
+            remote.map(|id| Some(id) == own),
+            self.local.is_active(),
+        );
+        if self.scope_note.as_ref() != Some(&note) {
+            log::info!("{note}");
+            self.scope_note = Some(note);
+        }
     }
 
     /// The built-in sink or an audible processing route from our Soloist child.
@@ -4634,7 +4673,7 @@ impl App {
                     self.refresh_queue(true);
                 }
             }
-            Page::Settings => {}
+            Page::Settings | Page::Skins => {}
         }
     }
 
@@ -5803,6 +5842,9 @@ impl App {
             {
                 self.winamp.load(name, &folder, ctx);
             }
+        }
+        if let Some(file) = self.skin_search.poll() {
+            self.winamp.install(file, &self.dirs.skins_dir(), ctx);
         }
         if let Some(loaded) = self.winamp.poll() {
             self.skin_loaded(loaded, ctx);
@@ -7759,6 +7801,7 @@ impl App {
                 }
             }
             Page::Settings => self.refresh_autostart(),
+            Page::Skins => {}
         }
     }
 
@@ -17301,6 +17344,19 @@ impl App {
             Action::SetRandomSkin(random) => {
                 self.settings.random_skin = random;
                 self.settings_dirty = true;
+            }
+            Action::SearchSkins { more } => {
+                let proxy = self.applied_proxy.clone();
+                if more {
+                    self.skin_search.more(proxy, ctx);
+                } else {
+                    self.skin_search.search(proxy, ctx);
+                }
+            }
+            Action::WearFoundSkin(id) => {
+                let folder = self.dirs.skins_dir();
+                let proxy = self.applied_proxy.clone();
+                self.skin_search.fetch(id, folder, proxy, ctx);
             }
             Action::InstallSkin(path) => {
                 self.winamp.install(path, &self.dirs.skins_dir(), ctx);

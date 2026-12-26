@@ -492,6 +492,9 @@ fn stack(app: &mut App, ui: &mut Ui, origin: Pos2, unit: f32, playlist_height: O
         textures: &textures,
         mask,
     };
+    if app.one_window {
+        app.note_scope(now.as_ref());
+    }
     let vis_moving = if shaded {
         shade_bar(app, &mut view, &ctx, focused, now.as_ref())
     } else {
@@ -957,7 +960,11 @@ fn options_menu(app: &mut App, ui: &mut Ui, unit: f32) {
         .button(gettext(locale, "Choose a skin").as_ref())
         .clicked()
     {
-        app.actions.push(Action::Open(Page::Settings));
+        app.actions.push(Action::Open(if app.one_window {
+            Page::Skins
+        } else {
+            Page::Settings
+        }));
         app.actions.push(Action::ToggleWinampWindow);
     }
     if !app.one_window && ui.button(gettext(locale, "Big window").as_ref()).clicked() {

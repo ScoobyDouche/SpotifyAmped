@@ -9058,6 +9058,120 @@ mod tests {
         }
     }
 
+    /// The Skins page is a click away, and a click on a result asks for it.
+    #[test]
+    fn a_found_skin_is_one_click_from_the_library() {
+        use crate::skin_search::Found;
+        use egui::accesskit::Role;
+        let size = egui::vec2(1400.0, 900.0);
+        let (ctx, mut app) = accessible_app("skins-page");
+        app.skin_search.show_results(
+            "zelda",
+            vec![Found {
+                id: "winampskin_zelda".into(),
+                title: "Legend of Zelda".into(),
+            }],
+            1,
+        );
+        docked_frame(&ctx, &mut app, size);
+        let tree = docked_frame(&ctx, &mut app, size)
+            .platform_output
+            .accesskit_update
+            .expect("accessibility is on");
+        accessible_node(&tree, "Skins", Role::Button);
+        app.open(Page::Skins);
+        docked_frame(&ctx, &mut app, size);
+        let tree = docked_frame(&ctx, &mut app, size)
+            .platform_output
+            .accesskit_update
+            .expect("accessibility is on");
+        let card = accessible_node(&tree, "Legend of Zelda", Role::RadioButton);
+        let bounds = tree
+            .nodes
+            .iter()
+            .find(|(id, _)| *id == card)
+            .and_then(|(_, node)| node.bounds())
+            .expect("the card has a place");
+        app.actions.clear();
+        let at = egui::pos2(
+            ((bounds.x0 + bounds.x1) / 2.0) as f32,
+            (bounds.y0 + 40.0) as f32,
+        );
+        for pressed in [true, false] {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                events: vec![
+                    egui::Event::PointerMoved(at),
+                    egui::Event::PointerButton {
+                        pos: at,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ],
+                ..Default::default()
+            };
+            // Drawn alone, so the click is seen and nothing is downloaded.
+            let _ = ctx.run_ui(input, |ui| crate::ui::show(&mut app, ui));
+        }
+        assert!(
+            app.actions.iter().any(
+                |action| matches!(action, Action::WearFoundSkin(id) if id == "winampskin_zelda")
+            )
+        );
+        app.backend.shutdown();
+    }
+
+    /// Soloist's captured sound moves both visualisers of the docked player.
+    #[cfg(feature = "demo")]
+    #[test]
+    fn soloist_drives_the_docked_visualiser() {
+        use crate::settings::VisMode;
+        use crate::skin::layout;
+        let size = egui::vec2(1400.0, 900.0);
+        let (ctx, mut app) = accessible_app("docked-visualiser");
+        apply_flags(&mut app, None, Some("soloist-playing"));
+        app.soloist_audio = true;
+        assert!(app.targets_own_soloist());
+        for mode in [VisMode::Bars, VisMode::Scope] {
+            app.settings.vis = mode;
+            let mut drawn = Vec::new();
+            for sound in [false, true] {
+                app.winamp.tap.clear();
+                app.winamp.analyser.reset();
+                if sound {
+                    app.winamp.tap.push(&demo_sound(), 1.0);
+                }
+                let mut output = docked_frame(&ctx, &mut app, size);
+                for _ in 0..8 {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                    output = docked_frame(&ctx, &mut app, size);
+                }
+                let unit = app.winamp.docked.expect("it is docked").unit;
+                let area = layout::VISUALIZER;
+                let area = egui::Rect::from_min_size(
+                    egui::pos2(area.x as f32 * unit, area.y as f32 * unit),
+                    egui::vec2(area.width as f32, area.height as f32) * unit,
+                );
+                let marks: Vec<_> = output
+                    .shapes
+                    .iter()
+                    .filter_map(|shape| match &shape.shape {
+                        egui::Shape::Rect(rect)
+                            if area.contains_rect(rect.rect) && rect.rect != area =>
+                        {
+                            Some((rect.rect.min.x as i32, rect.rect.min.y as i32, rect.fill))
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                drawn.push(marks);
+            }
+            assert_ne!(drawn[0], drawn[1], "{mode:?} answers the sound");
+        }
+        app.backend.shutdown();
+    }
+
     /// The player's own buttons keep the one window: its logo goes Home and
     /// Eject, which opened files, looks for music.
     #[test]
