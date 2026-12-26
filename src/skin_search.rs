@@ -370,14 +370,24 @@ fn fetch(base: &str, id: &str, folder: &Path, proxy: &ProxyConfig) -> Result<Pat
     let path: Vec<_> = name.split('/').map(urlencoding::encode).collect();
     let url = format!("{base}/download/{id}/{}", path.join("/"));
     let bytes = get(&client, &url, MAX_SKIN_BYTES)?;
-    match Skin::from_archive(name.as_str(), &bytes) {
-        Ok(skin) if skin.wmp.is_none() => {}
-        _ => return Err(Problem::NotASkin),
-    }
+    classic(&bytes)?;
     keep(folder, &file_name(&name), &bytes).map_err(|error| {
         log::warn!("could not keep the skin: {error}");
         Problem::NotSaved
     })
+}
+
+/// Whether these bytes are a classic skin. A Windows Media Player skin shows
+/// in the names of its files, before anything is unpacked.
+fn classic(bytes: &[u8]) -> Result<(), Problem> {
+    let archive = crate::skin::zip::Archive::parse(bytes).map_err(|_| Problem::NotASkin)?;
+    let names: Vec<String> = archive.entries().iter().map(|e| e.file_name()).collect();
+    if crate::skin::is_media_player_skin(names.iter().map(String::as_str)) {
+        return Err(Problem::NotASkin);
+    }
+    Skin::from_archive("downloaded", bytes)
+        .map(drop)
+        .map_err(|_| Problem::NotASkin)
 }
 
 /// Writes the skin under `name`, or a numbered one where another skin has
@@ -540,6 +550,10 @@ mod tests {
         std::fs::write(&path, "someone's own").unwrap();
         assert_eq!(fetched(skin_bytes()).0, Ok(folder.join("My Skin (2).wsz")));
         assert_eq!(std::fs::read(&path).unwrap(), b"someone's own");
+        // Nor is a Media Player skin, turned away by its file names alone.
+        let player = crate::skin::zip::write(&[("a.wms", b"<theme/>".as_slice(), true)]);
+        assert_eq!(classic(&player), Err(Problem::NotASkin));
+        assert_eq!(fetched(player).0, Err(Problem::NotASkin));
         // What is no skin is not kept.
         assert_eq!(fetched(b"hello".to_vec()).0, Err(Problem::NotASkin));
         assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 2);

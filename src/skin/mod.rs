@@ -49,6 +49,10 @@ pub const MAX_BITMAP_SIDE: u32 = 8192;
 /// from the internet, and a small archive can hold a great deal of nothing.
 const MAX_UNPACKED: usize = 128 << 20;
 
+/// The most a classic skin's sheets may take together once decoded: the
+/// usual ones come to about 3 MB, and a flat picture packs to next to nothing.
+const MAX_DECODED: usize = 64 << 20;
+
 /// A decoded bitmap: RGBA, rows top to bottom.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Bitmap {
@@ -76,6 +80,18 @@ impl Bitmap {
             height: image.height(),
             rgba: image.into_raw(),
         })
+    }
+
+    /// The bytes a picture's pixels will take, from its header alone.
+    fn decoded_size(bytes: &[u8]) -> Option<usize> {
+        let (width, height) = image::ImageReader::new(std::io::Cursor::new(bytes))
+            .with_guessed_format()
+            .ok()?
+            .into_dimensions()
+            .ok()?;
+        (width as usize)
+            .checked_mul(height as usize)?
+            .checked_mul(4)
     }
 
     pub fn pixel(&self, x: u32, y: u32) -> Option<[u8; 4]> {
@@ -258,6 +274,7 @@ impl Skin {
 
     fn from_files(name: String, files: Files) -> Result<Self, SkinError> {
         let mut sheets = HashMap::new();
+        let mut room = MAX_DECODED;
         for sheet in Sheet::ALL {
             let stem = sheet.file_stem();
             let bytes = files
@@ -266,7 +283,12 @@ impl Skin {
             let Some(bytes) = bytes else {
                 continue;
             };
-            match Bitmap::decode(bytes) {
+            let left = Bitmap::decoded_size(bytes).and_then(|size| room.checked_sub(size));
+            let bitmap = left.and_then(|left| {
+                room = left;
+                Bitmap::decode(bytes)
+            });
+            match bitmap {
                 Some(bitmap) if sheet == Sheet::EqMain => {
                     sheets.insert(sheet, with_equalizer_sliders(bitmap));
                 }
@@ -514,6 +536,36 @@ mod tests {
         let mut bytes = std::io::Cursor::new(Vec::new());
         image.write_to(&mut bytes, image::ImageFormat::Bmp).unwrap();
         bytes.into_inner()
+    }
+
+    /// Pictures small on disk and unpacked, and huge once drawn: they are
+    /// skipped like any unreadable sheet, and the others still work.
+    #[test]
+    fn sheets_that_decode_to_too_much_are_skipped() {
+        let image = image::GrayImage::new(6000, 3000);
+        let mut large = std::io::Cursor::new(Vec::new());
+        image.write_to(&mut large, image::ImageFormat::Png).unwrap();
+        let large = large.into_inner();
+        assert!(large.len() < 1 << 20, "small to download");
+        let small = bmp(275, 116, [1, 2, 3]);
+        let skin = Skin::from_archive(
+            "large",
+            &zip::write(&[("main.bmp", &large, true), ("cbuttons.bmp", &small, true)]),
+        )
+        .unwrap();
+        assert!(!skin.sheets.contains_key(&Sheet::Main));
+        assert!(skin.sheets.contains_key(&Sheet::CButtons));
+        // Together too much, though each would do alone.
+        let image = image::GrayImage::new(3000, 3000);
+        let mut half = std::io::Cursor::new(Vec::new());
+        image.write_to(&mut half, image::ImageFormat::Png).unwrap();
+        let half = half.into_inner();
+        let skin = Skin::from_archive(
+            "halves",
+            &zip::write(&[("main.bmp", &half, true), ("cbuttons.bmp", &half, true)]),
+        )
+        .unwrap();
+        assert_eq!(skin.sheets.len(), 1);
     }
 
     /// Every entry within its own limit, and too much between them.
