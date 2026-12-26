@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use egui::emath::GuiRounding as _;
 use egui::{
     Color32, Id, Pos2, Rect, Response, Sense, TextureId, Ui, Vec2, ViewportCommand, pos2, vec2,
 };
@@ -330,7 +331,12 @@ impl View<'_> {
                 self.origin + vec2(x as f32, y as f32) * self.unit,
                 vec2(width as f32, height as f32) * self.unit,
             );
-            self.ui.painter().rect_filled(rect, 0.0, color);
+            // A plain mesh, not `rect_filled`: smoothing the edges of a block
+            // one screen pixel in size leaves nothing of it, which hid the
+            // oscilloscope at 1x.
+            let mut mesh = egui::Mesh::default();
+            mesh.add_colored_rect(rect.round_to_pixels(self.ui.pixels_per_point()), color);
+            self.ui.painter().add(mesh);
         };
         match self.mask {
             None => block(x, y, width, height),

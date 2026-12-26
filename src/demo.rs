@@ -1894,6 +1894,17 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
                     app.winamp.demo_sounding = true;
                 }
             }
+            // The docked player's visualiser with sound to answer.
+            "docked-bars" | "docked-scope" => {
+                app.settings.vis = if surface == "docked-bars" {
+                    crate::settings::VisMode::Bars
+                } else {
+                    crate::settings::VisMode::Scope
+                };
+                app.winamp.demo_sounding = true;
+                play_here(app);
+                app.local.playback = crate::player::Playback::Playing;
+            }
             // MilkDrop with something to answer, beside a skin: give it
             // after the skin, whose window the Winamp frame then opens from.
             "milkdrop-framed" => {
@@ -9329,11 +9340,12 @@ mod tests {
                     .shapes
                     .iter()
                     .filter_map(|shape| match &shape.shape {
-                        egui::Shape::Rect(rect)
-                            if area.contains_rect(rect.rect) && rect.rect != area =>
-                        {
-                            Some((rect.rect.min.x as i32, rect.rect.min.y as i32, rect.fill))
-                        }
+                        egui::Shape::Mesh(mesh) => Some(mesh.calc_bounds())
+                            .filter(|rect| area.contains_rect(*rect) && *rect != area)
+                            .map(|rect| {
+                                let colour = mesh.vertices[0].color;
+                                (rect.min.x as i32, rect.min.y as i32, colour)
+                            }),
                         _ => None,
                     })
                     .collect();
@@ -9342,6 +9354,56 @@ mod tests {
             assert_ne!(drawn[0], drawn[1], "{mode:?} answers the sound");
         }
         app.backend.shutdown();
+    }
+
+    /// The scope is made of single skin pixels. At 1x those are one screen
+    /// pixel each, which edge smoothing once turned into nothing at all.
+    #[cfg(feature = "demo")]
+    #[test]
+    fn the_scope_is_visible_at_every_size() {
+        use crate::skin::layout;
+        for scale in [1_u8, 2] {
+            let size = egui::vec2(1400.0, 900.0);
+            let (ctx, mut app) = accessible_app(&format!("docked-scope-{scale}"));
+            apply_flags(&mut app, None, Some("docked-scope"));
+            app.settings.skin_scale = Some(scale);
+            let mut output = docked_frame(&ctx, &mut app, size);
+            for _ in 0..3 {
+                output = docked_frame(&ctx, &mut app, size);
+            }
+            let unit = app.winamp.docked.expect("it is docked").unit;
+            assert_eq!(unit, f32::from(scale));
+            let area = layout::VISUALIZER;
+            let area = egui::Rect::from_min_size(
+                egui::pos2(area.x as f32 * unit, area.y as f32 * unit),
+                egui::vec2(area.width as f32, area.height as f32) * unit,
+            );
+            let shades: Vec<egui::Color32> = app.winamp.skin.vis_colors[18..23]
+                .iter()
+                .map(|c| egui::Color32::from_rgb(c[0], c[1], c[2]))
+                .collect();
+            // Solid colour that reaches the screen, in square points.
+            let mut solid = 0.0;
+            for primitive in ctx.tessellate(output.shapes, output.pixels_per_point) {
+                let egui::epaint::Primitive::Mesh(mesh) = primitive.primitive else {
+                    continue;
+                };
+                for corners in mesh.indices.chunks(3) {
+                    let [a, b, c] = [0, 1, 2].map(|i| mesh.vertices[corners[i] as usize]);
+                    if [a, b, c]
+                        .iter()
+                        .all(|v| area.contains(v.pos) && shades.contains(&v.color))
+                    {
+                        let (ab, ac) = (b.pos - a.pos, c.pos - a.pos);
+                        solid += (ab.x * ac.y - ab.y * ac.x).abs() / 2.0;
+                    }
+                }
+            }
+            // One skin pixel for each of the scope's columns, at the least.
+            let least = crate::vis::COLUMNS as f32 * unit * unit;
+            assert!(solid >= least, "{scale}x: {solid} of {least}");
+            app.backend.shutdown();
+        }
     }
 
     /// The player's own buttons keep the one window: its logo goes Home and
@@ -9514,11 +9576,9 @@ mod tests {
                 .shapes
                 .iter()
                 .filter_map(|shape| match &shape.shape {
-                    egui::Shape::Rect(rect)
-                        if display.contains_rect(rect.rect) && rect.rect != display =>
-                    {
-                        Some(rect.rect)
-                    }
+                    // The skin's blocks of plain colour are meshes.
+                    egui::Shape::Mesh(mesh) => Some(mesh.calc_bounds())
+                        .filter(|rect| display.contains_rect(*rect) && *rect != display),
                     _ => None,
                 })
                 .collect::<Vec<_>>()
