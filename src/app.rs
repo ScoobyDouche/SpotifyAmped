@@ -17338,12 +17338,15 @@ impl App {
             Action::SetEqBand(band, gain_db) => {
                 if let Some(slot) = self.settings.eq_bands_db.get_mut(band) {
                     *slot = gain_db.clamp(-crate::eq::RANGE_DB, crate::eq::RANGE_DB);
+                    // Moving a slider is asking to hear it.
+                    self.settings.eq_on = true;
                     self.push_eq();
                 }
             }
             Action::SetEqPreamp(gain_db) => {
                 self.settings.eq_preamp_db =
                     gain_db.clamp(-crate::eq::RANGE_DB, crate::eq::RANGE_DB);
+                self.settings.eq_on = true;
                 self.push_eq();
             }
             Action::ApplyUserEqPreset(name) => {
@@ -25301,6 +25304,25 @@ mod tests {
             winamp_on_top_level(true, false),
             Some(egui::WindowLevel::Normal)
         );
+    }
+
+    /// Some skins draw ON the same whether it is on or off, so sliders that
+    /// do nothing until it is pressed look broken.
+    #[test]
+    fn moving_a_band_turns_the_equalizer_on() {
+        let ctx = egui::Context::default();
+        let mut app = test_app("eq-band-turns-on");
+        app.settings.eq_on = false;
+        app.apply(Action::SetEqBand(99, 6.0), &ctx);
+        assert!(!app.settings.eq_on, "there is no such band");
+        app.apply(Action::SetEqBand(0, 6.0), &ctx);
+        assert!(app.settings.eq_on);
+        assert_eq!(app.settings.eq_bands_db[0], 6.0);
+        assert!(app.winamp.eq.lock().unwrap().on, "the player hears it too");
+        app.settings.eq_on = false;
+        app.apply(Action::SetEqPreamp(3.0), &ctx);
+        assert!(app.settings.eq_on);
+        app.backend.shutdown();
     }
 
     /// The setting lives in the big window's Settings page. Toggling it there

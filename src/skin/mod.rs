@@ -257,6 +257,9 @@ impl Skin {
                 continue;
             };
             match Bitmap::decode(bytes) {
+                Some(bitmap) if sheet == Sheet::EqMain => {
+                    sheets.insert(sheet, with_equalizer_sliders(bitmap));
+                }
                 Some(bitmap) => {
                     sheets.insert(sheet, bitmap);
                 }
@@ -363,6 +366,32 @@ impl Skin {
         let bitmap = self.sheet(sprite.sheet);
         let clipped = sprite.clipped_to(bitmap.width, bitmap.height)?;
         Some((bitmap, clipped))
+    }
+}
+
+/// The equalizer sheet with the sliders and the presets button it stops
+/// short of taken from the built-in skin. What the skin drew stays as it is.
+/// The graph below them is left out when the skin has none: not every skin
+/// has a place for it.
+fn with_equalizer_sliders(own: Bitmap) -> Bitmap {
+    let graph_top = sprites::EQ_GRAPH.y;
+    // The built-in skin's own sheet is whole, so loading it stops here.
+    if own.height >= graph_top {
+        return own;
+    }
+    let builtin = BUILTIN.sheet(Sheet::EqMain);
+    let width = own.width.max(builtin.width);
+    let mut rgba = Vec::with_capacity(4 * (width * graph_top) as usize);
+    for y in 0..graph_top {
+        for x in 0..width {
+            let pixel = own.pixel(x, y).or_else(|| builtin.pixel(x, y));
+            rgba.extend_from_slice(&pixel.unwrap_or_default());
+        }
+    }
+    Bitmap {
+        width,
+        height: graph_top,
+        rgba,
     }
 }
 
@@ -503,6 +532,39 @@ mod tests {
         }
         assert!(skin.has_extended_digits());
         assert_eq!(skin.name, "Spotifast");
+    }
+
+    /// Some skins stop their equalizer sheet before the sliders. The rows
+    /// they leave out come from the built-in skin, or there is nothing to
+    /// drag; the rows they have stay theirs.
+    #[test]
+    fn a_short_equalizer_sheet_borrows_the_sliders() {
+        let files = Files::from([("eqmain.bmp".to_owned(), bmp(275, 163, [10, 20, 30]))]);
+        let skin = Skin::from_files("short".into(), files).unwrap();
+        for sprite in [
+            sprites::EQ_THUMB,
+            sprites::EQ_THUMB_PRESSED,
+            sprites::EQ_PRESETS,
+            sprites::eq_slider_frame(0),
+            sprites::eq_slider_frame(27),
+        ] {
+            let builtin = Skin::builtin();
+            let (ours, clipped) = skin.sprite(sprite).expect("it is drawn");
+            assert_eq!(clipped, sprite, "it is whole");
+            let (theirs, _) = builtin.sprite(sprite).unwrap();
+            assert_eq!(ours.crop(sprite), theirs.crop(sprite));
+        }
+        let sheet = skin.sheet(Sheet::EqMain);
+        assert_eq!(sheet.pixel(274, 162), Some([10, 20, 30, 255]));
+    }
+
+    /// A sheet with odd proportions is still read without a panic.
+    #[test]
+    fn a_tiny_equalizer_sheet_is_completed() {
+        let files = Files::from([("eqmain.bmp".to_owned(), bmp(10, 10, [1, 2, 3]))]);
+        let skin = Skin::from_files("tiny".into(), files).unwrap();
+        assert!(skin.sprite(sprites::EQ_THUMB).is_some());
+        assert_eq!(skin.sheet(Sheet::EqMain).pixel(5, 5), Some([1, 2, 3, 255]));
     }
 
     #[test]
