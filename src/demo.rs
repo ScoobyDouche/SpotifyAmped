@@ -9718,6 +9718,98 @@ mod tests {
         app.backend.shutdown();
     }
 
+    /// The skin's lists scroll about as fast as the ones they replaced, song
+    /// for song: twice as many fit, so a whole frame does more. Run it
+    /// optimised, on its own, with `--ignored --nocapture`.
+    #[test]
+    #[ignore = "a timing, for an optimised build"]
+    fn one_window_draws_a_long_playlist_quickly() {
+        const FRAMES: usize = 500;
+        let size = egui::vec2(1400.0, 900.0);
+        let over_list = egui::pos2(1000.0, 700.0);
+        let mut windows = [false, true].map(|one_window| {
+            let (ctx, mut app) = accessible_app(&format!("speed-{one_window}"));
+            // A screen reader's tree is not part of an ordinary frame.
+            ctx.disable_accesskit();
+            app.one_window = one_window;
+            app.open(Page::Playlist("pl1".into()));
+            let page = app.playlist_pages.get_mut("pl1").expect("a demo playlist");
+            let template = page.items.items[0].clone();
+            page.items.items = (0..5000)
+                .map(|index| {
+                    let mut item = template.clone();
+                    if let Some(PlayableItem::Track(track)) = &mut item.item {
+                        track.name = format!("Long list song {index}");
+                        track.uri = format!("spotify:track:long{index}");
+                    }
+                    item
+                })
+                .collect();
+            page.items.total = Some(5000);
+            (ctx, app, Vec::with_capacity(FRAMES), (0, 0))
+        });
+        // Turn about, so a busy moment slows both alike.
+        for frame in 0..FRAMES + 20 {
+            for (ctx, app, times, last) in &mut windows {
+                let input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                    time: Some(frame as f64 / 60.0),
+                    events: vec![
+                        egui::Event::PointerMoved(over_list),
+                        egui::Event::MouseWheel {
+                            unit: egui::MouseWheelUnit::Point,
+                            delta: egui::vec2(0.0, -90.0),
+                            phase: egui::TouchPhase::Move,
+                            modifiers: egui::Modifiers::NONE,
+                            source: egui::MouseWheelSource::Unknown,
+                        },
+                    ],
+                    ..Default::default()
+                };
+                let start = Instant::now();
+                let mut output = ctx.run_ui(input, |ui| app.frame_ui(ui));
+                let shapes = std::mem::take(&mut output.shapes);
+                let laid = start.elapsed();
+                let songs: Vec<usize> = shapes
+                    .iter()
+                    .filter_map(|clipped| match &clipped.shape {
+                        egui::Shape::Text(text) => text
+                            .galley
+                            .text()
+                            .strip_prefix("Long list song ")?
+                            .parse()
+                            .ok(),
+                        _ => None,
+                    })
+                    .collect();
+                let start = Instant::now();
+                let meshes = ctx.tessellate(shapes, output.pixels_per_point);
+                let took = laid + start.elapsed();
+                assert!(!meshes.is_empty());
+                output.textures_delta.clear();
+                if frame >= 20 {
+                    times.push(took);
+                }
+                if let Some(first) = songs.first() {
+                    *last = (*first, songs.len());
+                }
+            }
+        }
+        let [old, new] = windows.map(|(_, mut app, mut times, last)| {
+            app.backend.shutdown();
+            let (first, songs) = last;
+            assert!(first > 200, "it did not scroll: {first}");
+            times.sort();
+            (times[FRAMES / 2], songs)
+        });
+        println!("median frame and songs: {old:?} before, {new:?} in one window");
+        let each =
+            |(frame, songs): (std::time::Duration, usize)| frame.as_secs_f64() / songs as f64;
+        assert!(each(new) <= each(old) * 1.25, "a song takes longer");
+        // A quarter of a frame at 60 a second.
+        assert!(new.0.as_millis() < 4, "a frame takes too long");
+    }
+
     /// The library's own close button folds it away, as closing Winamp's did.
     #[test]
     fn closing_the_library_leaves_the_player() {

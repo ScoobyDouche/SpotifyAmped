@@ -125,8 +125,8 @@ const YIELDING: [Yielding; 9] = [
     Yielding::Settings,
     Yielding::Visualizer,
     Yielding::Friends,
-    // The one window has both within reach in the player: its lyrics tab, and
-    // its logo and Ctrl+M.
+    // Hiding the player waits for a wider window; the lyrics have a tab in
+    // its playlist.
     Yielding::Fold,
     Yielding::Lyrics,
     Yielding::Spinner,
