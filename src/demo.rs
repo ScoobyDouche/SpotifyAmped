@@ -9058,6 +9058,178 @@ mod tests {
         }
     }
 
+    /// Where a named control was last drawn, by its accessible name.
+    fn docked_place(
+        ctx: &egui::Context,
+        app: &mut App,
+        size: egui::Vec2,
+        label: &str,
+    ) -> Option<egui::Rect> {
+        docked_frame(ctx, app, size);
+        let tree = docked_frame(ctx, app, size)
+            .platform_output
+            .accesskit_update
+            .expect("accessibility is on");
+        let bounds = tree
+            .nodes
+            .iter()
+            .find(|(_, node)| node.label() == Some(label))
+            .and_then(|(_, node)| node.bounds())?;
+        Some(egui::Rect::from_min_max(
+            egui::pos2(bounds.x0 as f32, bounds.y0 as f32),
+            egui::pos2(bounds.x1 as f32, bounds.y1 as f32),
+        ))
+    }
+
+    /// Opened from the top bar, the picker has the window below it to fill:
+    /// it once kept to one row, which hid every other device.
+    #[test]
+    fn the_docked_device_picker_shows_all_its_devices() {
+        let size = egui::vec2(1400.0, 900.0);
+        let (ctx, mut app) = accessible_app("docked-many-devices");
+        app.devices = (0..5)
+            .map(|index| Device {
+                id: Some(format!("device-{index}")),
+                name: format!("Speaker {index}"),
+                kind: "speaker".into(),
+                ..Default::default()
+            })
+            .collect();
+        app.show_devices = true;
+        docked_frame(&ctx, &mut app, size);
+        let popup = |ctx: &egui::Context| {
+            ctx.memory(|memory| memory.area_rect(egui::Id::unique("devices-popup")))
+                .expect("the picker is open")
+        };
+        for index in 0..5 {
+            let row = docked_place(&ctx, &mut app, size, &format!("Speaker {index}")).unwrap();
+            assert!(popup(&ctx).contains_rect(row), "{index}: {row:?}");
+        }
+        // A short window scrolls the list rather than run off its foot.
+        let short = egui::vec2(1000.0, 300.0);
+        for _ in 0..3 {
+            docked_frame(&ctx, &mut app, short);
+        }
+        assert!(popup(&ctx).bottom() <= short.y, "{:?}", popup(&ctx));
+        app.backend.shutdown();
+    }
+
+    /// This computer can be the choice while a phone has the music. Picking
+    /// it then brings the music here; the tick alone once ate the click.
+    #[cfg(feature = "demo")]
+    #[test]
+    fn music_on_another_device_can_be_brought_here() {
+        let size = egui::vec2(1400.0, 900.0);
+        let (ctx, mut app) = accessible_app("docked-bring-here");
+        apply_flags(&mut app, None, Some("soloist-playing"));
+        let own = app.soloist_device_id.clone();
+        let phone = Device {
+            id: Some("phone".into()),
+            name: "My phone".into(),
+            kind: "smartphone".into(),
+            ..Default::default()
+        };
+        app.devices.push(phone.clone());
+        let remote = app.remote.as_mut().expect("the demo plays remotely");
+        remote.state.is_playing = true;
+        remote.state.device = Some(phone);
+        remote.received_at = std::time::Instant::now();
+        assert_eq!(app.plays_on_another().as_deref(), Some("phone"));
+        app.show_devices = true;
+        let row = docked_place(&ctx, &mut app, size, "This computer").expect("it is listed");
+        docked_click(&ctx, &mut app, size, row.center());
+        assert_eq!(app.transferring_to, own);
+        app.backend.shutdown();
+    }
+
+    /// What the bottom bar had and the skin has no place for is on a card
+    /// under the library: the cover, the links, mute, queue and full screen.
+    #[test]
+    fn the_playing_song_has_a_card_under_the_library() {
+        for size in [egui::vec2(1400.0, 900.0), egui::vec2(1000.0, 640.0)] {
+            let (ctx, mut app) = accessible_app("docked-card");
+            app.open(Page::Settings);
+            docked_frame(&ctx, &mut app, size);
+            let column = app.winamp.docked.expect("it is docked").width;
+            for label in ["Mute", "Queue", "Full screen lyrics"] {
+                let place = docked_place(&ctx, &mut app, size, label)
+                    .unwrap_or_else(|| panic!("{label} is missing"));
+                assert!(place.left() >= column, "{label}: {place:?}");
+                assert!(place.bottom() <= size.y, "{label}: {place:?}");
+            }
+            let queue = docked_place(&ctx, &mut app, size, "Queue").unwrap();
+            docked_click(&ctx, &mut app, size, queue.center());
+            assert_eq!(app.page(), &Page::Queue);
+            // The cover opens the album, as it did.
+            docked_click(
+                &ctx,
+                &mut app,
+                size,
+                egui::pos2(column + 12.0 + 4.0 + 20.0, queue.top() - 30.0),
+            );
+            assert!(matches!(app.page(), Page::Album(_)), "{:?}", app.page());
+            // With the library hidden the heart goes back to the top.
+            let heart = |app: &mut App| {
+                ["Add to playlist", "Save to Liked Songs"]
+                    .iter()
+                    .find_map(|label| docked_place(&ctx, app, size, label))
+                    .expect("the heart is somewhere")
+            };
+            assert!(heart(&mut app).top() > size.y / 2.0);
+            app.settings.sidebar_visible = false;
+            assert!(heart(&mut app).top() < 60.0);
+            app.backend.shutdown();
+        }
+    }
+
+    /// A song dragged from a list onto the docked playlist joins the queue.
+    #[test]
+    fn songs_dropped_on_the_docked_playlist_are_queued() {
+        let size = egui::vec2(1400.0, 900.0);
+        let (ctx, mut app) = accessible_app("docked-drop");
+        app.settings.eq_open = true;
+        app.settings.playlist_open = true;
+        for _ in 0..3 {
+            docked_frame(&ctx, &mut app, size);
+        }
+        let item = app.now_playing_item().expect("a song plays");
+        egui::DragAndDrop::set_payload(
+            &ctx,
+            DragTrack {
+                title: item.name().to_string(),
+                image: None,
+                items: vec![item.clone()],
+                from: None,
+                source_playlist: None,
+                from_queue: false,
+            },
+        );
+        app.actions.clear();
+        let at = egui::pos2(200.0, 700.0);
+        for pressed in [true, false] {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                events: vec![
+                    egui::Event::PointerMoved(at),
+                    egui::Event::PointerButton {
+                        pos: at,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ],
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| crate::ui::show(&mut app, ui));
+            output.textures_delta.clear();
+        }
+        let queued = app.actions.iter().any(
+            |action| matches!(action, Action::QueueMany { songs } if songs[0].0 == item.uri()),
+        );
+        assert!(queued, "{:?}", app.actions);
+        app.backend.shutdown();
+    }
+
     /// The Skins page is a click away, and a click on a result asks for it.
     #[test]
     fn a_found_skin_is_one_click_from_the_library() {

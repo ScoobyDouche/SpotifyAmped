@@ -457,6 +457,9 @@ pub fn popup(app: &mut App, ctx: &egui::Context) {
                     crate::app::Target::Local => local_id.clone(),
                     crate::app::Target::Remote(id) => id,
                 };
+                // The tick belongs to the device that has the music, so the
+                // chosen one can be clicked to bring the music to it.
+                let active_id = app.plays_on_another().or(active_id);
                 // Spotify leaves a Sonos out of its list; it is offered from
                 // the network instead and driven over Connect.
                 for receiver in &app.receivers {
@@ -502,7 +505,12 @@ pub fn popup(app: &mut App, ctx: &egui::Context) {
                     active_id.as_deref(),
                 );
 
-                let max_height = (position.y - ctx.content_rect().top() - 62.0).clamp(52.0, 416.0);
+                let room = if below {
+                    ctx.content_rect().bottom() - position.y - 8.0
+                } else {
+                    position.y - ctx.content_rect().top()
+                };
+                let max_height = (room - 62.0).clamp(52.0, 416.0);
                 crate::autoscroll::show(
                     ui,
                     "connect-device-list",

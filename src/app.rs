@@ -789,7 +789,7 @@ pub struct App {
     local_transfer_sequence: Option<u64>,
     /// The device playback is moving to, until Spotify answers or something
     /// else is chosen.
-    transferring_to: Option<String>,
+    pub(crate) transferring_to: Option<String>,
     /// Whether that switch asked for playback to carry on, while a 404 may
     /// still be tried again: nothing newer was asked for since.
     switch_retry: Option<bool>,
@@ -14225,6 +14225,21 @@ impl App {
         self.deferred_takeover = None;
         self.selected_device = Some(device.to_owned());
         self.queue_recheck_at = Some(Instant::now());
+    }
+
+    /// The device heard playing when it is not the one chosen: a phone, say,
+    /// while this computer is ticked. `None` while a switch is settling,
+    /// when the report is about to change.
+    pub fn plays_on_another(&self) -> Option<String> {
+        let Target::Remote(Some(chosen)) = self.target() else {
+            return None;
+        };
+        if self.takeover_held() || self.transferring_to.is_some() {
+            return None;
+        }
+        let remote = self.remote_fresh()?;
+        let device = remote.state.device.as_ref()?.id.clone()?;
+        (remote.state.is_playing && device != chosen).then_some(device)
     }
 
     /// Whether our own play or transfer is still settling, so a switch

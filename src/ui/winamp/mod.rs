@@ -1460,6 +1460,36 @@ fn marquee(app: &mut App, view: &mut View, now: Option<&NowPlaying>) {
         // pixel face instead and slid past the window a cell at a time.
         marquee_pixels(app, view, &text, offset);
     }
+    if app.one_window
+        && let Some(now) = now
+    {
+        song_links(app, view, now);
+    }
+}
+
+/// The title answers as it did in the bottom bar: a click opens the album or
+/// show, a right click the song's menu.
+fn song_links(app: &mut App, view: &mut View, now: &NowPlaying) {
+    let page = match (&now.album_id, &now.show_id) {
+        (Some(id), _) => Some(Page::Album(id.clone())),
+        (None, Some(id)) => Some(Page::Show(id.clone())),
+        (None, None) => None,
+    };
+    let response = view.interact(layout::MARQUEE, "song", Sense::click());
+    if let Some(page) = page {
+        if response.clicked() {
+            app.actions.push(Action::Open(page));
+        }
+        response
+            .clone()
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+    }
+    if let Some(item) = app.now_playing_item() {
+        let context = app.editable_context_playlist();
+        fastframe_ui::Menu::new().show_context(&response, |ui| {
+            super::widgets::item_menu(ui, app, &item, context.as_ref(), None)
+        });
+    }
 }
 
 /// How many of the screen's own pixels `skin_pixels` skin pixels cover at

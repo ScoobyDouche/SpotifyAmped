@@ -366,6 +366,20 @@ fn list(app: &mut App, view: &mut View, rows: &[Row], height: u32) {
         rgb(style.normal_background),
     );
 
+    // A song dropped on the list is queued, as the bottom bar's queue button
+    // did it.
+    if app.one_window
+        && let Some(track) = crate::ui::queue::queue_drop(view.ui, view.rect(area))
+    {
+        app.actions.push(Action::QueueMany {
+            songs: track
+                .items
+                .iter()
+                .map(|item| (item.uri().to_string(), item.name().to_string()))
+                .collect(),
+        });
+    }
+
     let visible = rows_visible(height);
     let most = rows.len().saturating_sub(visible);
     // The wheel, over the list.

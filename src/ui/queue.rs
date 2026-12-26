@@ -322,7 +322,7 @@ fn clear_button(app: &mut App, ui: &mut egui::Ui) {
 
 /// A song was dropped on the queue this frame: the primary button was
 /// released while a drag was over the given rect.
-fn queue_drop(ui: &egui::Ui, rect: egui::Rect) -> Option<Arc<DragTrack>> {
+pub(super) fn queue_drop(ui: &egui::Ui, rect: egui::Rect) -> Option<Arc<DragTrack>> {
     if ui.rect_contains_pointer(rect)
         && ui.input(|input| input.pointer.button_released(egui::PointerButton::Primary))
     {

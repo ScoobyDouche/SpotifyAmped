@@ -419,6 +419,82 @@ fn eased_fill(ctx: &egui::Context, panel: Color32, tint: Option<Color32>) -> Col
     }
 }
 
+/// How tall [`card`] is.
+pub(super) const CARD_HEIGHT: f32 = 104.0;
+
+/// The playing song under the library when the player is docked: what the
+/// bottom bar had that the skin has no place for.
+pub(super) fn card(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
+    let palette = app.palette;
+    let locale = app.locale;
+    let now = app.now_playing();
+    ui.painter().hline(
+        rect.x_range().shrink(4.0),
+        rect.top(),
+        egui::Stroke::new(1.0, palette.outline),
+    );
+    let (song, buttons) = rect.split_top_bottom_at_y(rect.bottom() - 32.0);
+    now_playing_block(app, ui, song, now.as_ref());
+    let mut ui = ui.new_child(
+        UiBuilder::new()
+            .max_rect(buttons.shrink2(vec2(2.0, 0.0)))
+            .layout(Layout::left_to_right(Align::Center)),
+    );
+    ui.spacing_mut().item_spacing.x = 6.0;
+    let volume = now.as_ref().map_or_else(
+        || crate::app::volume_to_percent(app.local.volume),
+        |now| now.volume_percent,
+    );
+    let adjustable = !app.soloist_waiting() && now.as_ref().is_none_or(|now| now.can_set_volume);
+    ui.add_enabled_ui(adjustable, |ui| mute_button(app, ui, volume));
+    if theme::icon_button(
+        &mut ui,
+        Icon::ListVideo,
+        18.0,
+        if matches!(app.page(), Page::Queue) {
+            palette.accent
+        } else {
+            palette.secondary
+        },
+        palette.text,
+        &gettext(locale, "Queue"),
+    )
+    .clicked()
+    {
+        app.actions.push(Action::Open(Page::Queue));
+    }
+    if theme::icon_button(
+        &mut ui,
+        Icon::Expand,
+        18.0,
+        palette.secondary,
+        palette.text,
+        &gettext(locale, "Full screen lyrics"),
+    )
+    .clicked()
+    {
+        app.actions.push(Action::SetLyricsFullscreen(true));
+    }
+}
+
+fn mute_button(app: &mut App, ui: &mut egui::Ui, volume: u8) {
+    let palette = app.palette;
+    let icon = match volume {
+        0 => Icon::VolumeX,
+        1..=33 => Icon::Volume,
+        34..=66 => Icon::Volume1,
+        _ => Icon::Volume2,
+    };
+    let tip = if volume == 0 {
+        gettext(app.locale, "Unmute")
+    } else {
+        gettext(app.locale, "Mute")
+    };
+    if theme::icon_button(ui, icon, 18.0, palette.secondary, palette.text, &tip).clicked() {
+        app.actions.push(Action::ToggleMute);
+    }
+}
+
 fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option<&NowPlaying>) {
     let palette = app.palette;
     let cy = region.center().y;
@@ -1174,28 +1250,7 @@ fn extras(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, transport_
             }
             SliderEvent::None => {}
         }
-        let volume_icon = match shown {
-            0 => Icon::VolumeX,
-            1..=33 => Icon::Volume,
-            34..=66 => Icon::Volume1,
-            _ => Icon::Volume2,
-        };
-        if theme::icon_button(
-            ui,
-            volume_icon,
-            18.0,
-            palette.secondary,
-            palette.text,
-            &if shown == 0 {
-                gettext(app.locale, "Unmute")
-            } else {
-                gettext(app.locale, "Mute")
-            },
-        )
-        .clicked()
-        {
-            app.actions.push(Action::ToggleMute);
-        }
+        mute_button(app, ui, shown);
     });
     if !adjustable {
         ui.interact(

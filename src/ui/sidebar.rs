@@ -590,6 +590,18 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             bottom: if expanded_art { 0 } else { 8 },
         }));
     let response = panel.show(ui, |ui| {
+        let mut above;
+        let ui = if app.one_window {
+            let whole = ui.max_rect();
+            let split = whole.bottom() - super::player_bar::CARD_HEIGHT;
+            let (rest, card) = whole.split_top_bottom_at_y(split);
+            super::player_bar::card(app, ui, card);
+            above = ui.new_child(egui::UiBuilder::new().max_rect(rest));
+            above.set_clip_rect(ui.clip_rect().intersect(rest.expand2(vec2(12.0, 0.0))));
+            &mut above
+        } else {
+            ui
+        };
         let art_rect = expanded_art.then(|| expanded_art_rect(ui));
         if let Some(rect) = art_rect.filter(|_| !floating_art) {
             reserve_expanded_art(ui, rect);

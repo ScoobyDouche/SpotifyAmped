@@ -353,7 +353,10 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             // With the player docked, the bottom bar's buttons are up here.
             // The devices button then says where playback is.
             let player_buttons = app.one_window && app.lyrics_fullscreen.is_none();
-            let heart = player_buttons && now.as_ref().is_some_and(|now| !now.is_episode);
+            // The card under the library has the heart while it shows.
+            let heart = player_buttons
+                && !app.settings.sidebar_visible
+                && now.as_ref().is_some_and(|now| !now.is_episode);
             let player_width = if player_buttons {
                 (if heart { 3.0 } else { 2.0 }) * (ICON_BUTTON_SIZE + ITEM_SPACING)
             } else {
