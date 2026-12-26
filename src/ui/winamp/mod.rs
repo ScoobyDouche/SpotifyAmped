@@ -33,6 +33,7 @@ pub mod column;
 mod equalizer;
 #[cfg(feature = "milkdrop")]
 mod milkdrop;
+pub mod panel;
 mod pixel_text;
 mod playlist;
 mod wmp;

@@ -5834,6 +5834,25 @@ impl App {
         self.show_lyrics_panel && !self.docked()
     }
 
+    /// Whether song lists are in their tight form without covers.
+    pub fn compact_lists(&self) -> bool {
+        self.one_window || self.settings.tracklist_compact
+    }
+
+    /// The same for the library's list.
+    pub fn compact_sidebar(&self) -> bool {
+        self.one_window || self.settings.sidebar_compact
+    }
+
+    /// How tall a tight song row is.
+    pub fn thin_row_height(&self) -> f32 {
+        if self.one_window {
+            theme::WINAMP_ROW_HEIGHT
+        } else {
+            theme::THIN_ROW_HEIGHT
+        }
+    }
+
     /// Something asked for a page, so the library comes back for it.
     fn unfold_library(&mut self) {
         if self.settings.fold == crate::settings::Fold::Library {
@@ -6765,6 +6784,17 @@ impl App {
             if ctx.options(|options| options.fallback_theme) != theme {
                 ctx.options_mut(|options| options.fallback_theme = theme);
             }
+        }
+        if self.one_window {
+            // The skin is the theme: its colours, whatever the desktop's.
+            let palette = crate::skin::palette::from_skin(&self.winamp.skin);
+            if self.applied_dark != Some(palette.dark) || self.palette != palette {
+                self.palette = palette;
+                theme::apply(ctx, &self.palette);
+                crate::motion::apply(ctx, self.motion.reduced());
+                self.applied_dark = Some(palette.dark);
+            }
+            return;
         }
         let dark = ctx.theme() == egui::Theme::Dark;
         let palette = self.custom_palette(dark).unwrap_or_else(|| {
@@ -18654,6 +18684,9 @@ impl App {
         }
         if let Some(wait) = self.next_accent_retry(Instant::now()) {
             ctx.request_repaint_after(wait);
+        }
+        if self.one_window {
+            crate::ui::retro::finish(ctx, &self.palette);
         }
         self.theme_transition.paint(ctx);
         self.frame_now = None;

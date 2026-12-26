@@ -2040,7 +2040,7 @@ fn track_row_contents(
 ) -> (egui::Response, Option<RowPick>) {
     let palette = app.palette;
     let row_height = if row.thin {
-        theme::THIN_ROW_HEIGHT
+        app.thin_row_height()
     } else if row.compact {
         theme::COMPACT_ROW_HEIGHT
     } else {
@@ -3226,6 +3226,149 @@ pub fn card_row_height(ui: &mut Ui) -> f32 {
     PAD + image_size + TITLE_GAP + title_row + SUBTITLE_GAP + 2.0 * subtitle_row + BOTTOM_PAD
 }
 
+/// Whether shelves are lists, as the one-window layout has them.
+fn shelves_listed_id() -> egui::Id {
+    egui::Id::unique("shelves-are-lists")
+}
+
+/// Whether the cards being drawn are lines of such a list.
+fn listing_id() -> egui::Id {
+    egui::Id::unique("cards-are-lines")
+}
+
+/// Says, once a frame, whether shelves are lists.
+pub fn list_shelves(ctx: &egui::Context, listed: bool) {
+    ctx.data_mut(|data| {
+        data.insert_temp(shelves_listed_id(), listed);
+        data.insert_temp(listing_id(), false);
+    });
+}
+
+fn listing(ctx: &egui::Context) -> bool {
+    ctx.data(|data| data.get_temp(listing_id()).unwrap_or(false))
+}
+
+/// The gap between a listed shelf's two columns.
+const LINE_COLUMN_GAP: f32 = 12.0;
+
+/// How wide a line of a listed shelf is: half the page where that leaves
+/// room to read it.
+fn line_width(ui: &Ui) -> f32 {
+    let width = ui.max_rect().width();
+    if width >= 520.0 {
+        ((width - LINE_COLUMN_GAP) / 2.0).floor()
+    } else {
+        width
+    }
+}
+
+/// A card as a line of a list: a small cover, the title, and what the card
+/// says under it. The cover plays, and the line opens.
+fn card_line(
+    ui: &mut Ui,
+    app: &mut App,
+    image: Option<&str>,
+    title: &str,
+    subtitle: &str,
+    cover: CardCover,
+) -> CardResponse {
+    let palette = app.palette;
+    let height = theme::WINAMP_ROW_HEIGHT;
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(line_width(ui), height), Sense::click_and_drag());
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(
+            egui::Role::Button,
+            ui.is_enabled(),
+            format!("{title}, {subtitle}"),
+        )
+    });
+    if response.gained_focus() {
+        response.scroll_to_me(None);
+    }
+    let mut play = false;
+    if ui.is_rect_visible(rect) {
+        let hovered = ui.rect_contains_pointer(rect);
+        if hovered {
+            ui.painter().rect_filled(rect, 0.0, palette.surface_active);
+        }
+        let art = Rect::from_min_size(rect.min + vec2(2.0, 2.0), Vec2::splat(height - 4.0));
+        if cover.playable && hovered {
+            let icon = if cover.playing {
+                Icon::PauseFilled
+            } else {
+                Icon::PlayFilled
+            };
+            let tip = gettext(app.locale, if cover.playing { "Pause" } else { "Play" });
+            let button = ui.interact(art, response.id.with("play"), Sense::click());
+            button
+                .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tip.as_ref()));
+            icon.image(palette.accent, 14.0)
+                .paint_at(ui, Rect::from_center_size(art.center(), Vec2::splat(14.0)));
+            play = button.on_hover_text(tip.as_ref()).clicked();
+        } else {
+            paint_cover(
+                ui,
+                &palette,
+                image,
+                art,
+                0.0,
+                if cover.circular {
+                    Icon::User
+                } else {
+                    Icon::Music
+                },
+                Some(app.backend.art()),
+            );
+        }
+        let left = art.right() + 8.0;
+        let right = rect.right() - 6.0;
+        let color = if cover.playing {
+            palette.accent
+        } else {
+            palette.text
+        };
+        let room = right - left;
+        let title_room = if subtitle.is_empty() {
+            room
+        } else {
+            room * 0.62
+        };
+        let name = ellipsized(ui, title, theme::regular(13.0), color, title_room, 1);
+        let place = |galley: &egui::Galley, left: f32, room: f32| {
+            let x = match galley.job.halign {
+                Align::RIGHT => left + room,
+                Align::Center => left + room / 2.0,
+                _ => left,
+            };
+            pos2(x, rect.center().y - galley.size().y / 2.0)
+        };
+        let shown = name.size().x;
+        ui.painter()
+            .galley(place(&name, left, title_room), name, color);
+        let from = left + shown.min(title_room) + 10.0;
+        if !subtitle.is_empty() && right - from > 40.0 {
+            let line = ellipsized(
+                ui,
+                subtitle,
+                theme::regular(12.0),
+                palette.secondary,
+                right - from,
+                1,
+            );
+            ui.painter()
+                .galley(place(&line, from, right - from), line, palette.secondary);
+        }
+    }
+    crate::autoscroll::row(ui, &response);
+    theme::focus_ring(ui, &response);
+    CardResponse {
+        clicked: response.clicked() && !play,
+        response,
+        play,
+    }
+}
+
 /// A cover-and-title card for grids and shelves.
 pub fn card(
     ui: &mut Ui,
@@ -3240,6 +3383,9 @@ pub fn card(
         playable,
         playing,
     } = cover;
+    if listing(ui.ctx()) {
+        return card_line(ui, app, image, title, subtitle, cover);
+    }
     let palette = app.palette;
     const PAD: f32 = 12.0;
     const TITLE_GAP: f32 = 10.0;
@@ -3427,6 +3573,23 @@ fn shelf_cards(
     add_contents: impl FnOnce(&mut Ui),
 ) {
     ui.add_space(4.0);
+    if ui
+        .ctx()
+        .data(|data| data.get_temp(shelves_listed_id()).unwrap_or(false))
+    {
+        ui.push_id(id, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(LINE_COLUMN_GAP, 0.0);
+                ui.ctx()
+                    .data_mut(|data| data.insert_temp(listing_id(), true));
+                add_contents(ui);
+                ui.ctx()
+                    .data_mut(|data| data.insert_temp(listing_id(), false));
+            });
+        });
+        ui.add_space(10.0);
+        return;
+    }
     let shelf_id = ui.make_persistent_id(("shelf", id));
     let page_key = shelf_id.with("page");
     let paged = ui.ctx().data_mut(|data| data.remove_temp::<f32>(page_key));
@@ -3611,6 +3774,23 @@ fn skeleton_cards_sized(
 ) {
     let fill = skeleton_fill(palette);
     const PAD: f32 = 12.0;
+    if listing(ui.ctx()) {
+        for index in 0..count {
+            let size = vec2(line_width(ui), theme::WINAMP_ROW_HEIGHT);
+            let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+            if index == 0 {
+                response.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Label, true, gettext(locale, "Loading…"))
+                });
+            }
+            let line = Rect::from_min_size(
+                rect.min + vec2(30.0, 7.0),
+                vec2(size.x * 0.6 * skeleton_share(index, 0), 10.0),
+            );
+            ui.painter().rect_filled(line, 0.0, fill);
+        }
+        return;
+    }
     for index in 0..count {
         let (rect, response) = ui.allocate_exact_size(vec2(CARD_WIDTH, height), Sense::hover());
         if index == 0 {

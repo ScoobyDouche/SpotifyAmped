@@ -41,7 +41,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     }
     ui.add_space(6.0);
     let greeting = crate::util::greeting(app.locale);
-    theme::text(ui, greeting.as_ref(), theme::bold(30.0), palette.text);
+    let size = if app.one_window { 18.0 } else { 30.0 };
+    theme::text(ui, greeting.as_ref(), theme::bold(size), palette.text);
     ui.add_space(12.0);
     quick_access(app, ui);
     ui.add_space(16.0);
@@ -196,6 +197,17 @@ fn quick_access(app: &mut App, ui: &mut egui::Ui) {
     let columns = ((available / 300.0).floor() as usize).clamp(2, 4);
     let gap = 10.0;
     let tile_width = (available - gap * (columns as f32 - 1.0)) / columns as f32;
+    // The one window's tiles are lines of a list.
+    let (height, gap, disc) = if app.one_window {
+        (theme::WINAMP_ROW_HEIGHT + 2.0, 2.0, 20.0)
+    } else {
+        (TILE_HEIGHT, gap, 40.0)
+    };
+    let title = if app.one_window {
+        theme::regular(13.0)
+    } else {
+        theme::bold(14.5)
+    };
     let rows = tiles.len().div_ceil(columns);
     for row in 0..rows {
         ui.horizontal(|ui| {
@@ -214,7 +226,7 @@ fn quick_access(app: &mut App, ui: &mut egui::Ui) {
                     break;
                 };
                 let (rect, response) =
-                    ui.allocate_exact_size(vec2(tile_width, TILE_HEIGHT), Sense::click_and_drag());
+                    ui.allocate_exact_size(vec2(tile_width, height), Sense::click_and_drag());
                 if let Some(uri) = uri
                     .as_deref()
                     .filter(|uri| crate::util::uri_kind(uri) == Some("album"))
@@ -229,7 +241,7 @@ fn quick_access(app: &mut App, ui: &mut egui::Ui) {
                         palette.surface
                     };
                     ui.painter().rect_filled(rect, CornerRadius::same(6), fill);
-                    let cover = Rect::from_min_size(rect.min, Vec2::splat(TILE_HEIGHT));
+                    let cover = Rect::from_min_size(rect.min, Vec2::splat(height));
                     if *liked {
                         super::sidebar::liked_cover(ui, cover, 6.0);
                     } else {
@@ -254,7 +266,7 @@ fn quick_access(app: &mut App, ui: &mut egui::Ui) {
                         text_rect.right(),
                         rect.center().y,
                         name,
-                        theme::bold(14.5),
+                        title.clone(),
                         palette.text,
                     );
                     if hovered && let Some(uri) = uri {
@@ -263,7 +275,7 @@ fn quick_access(app: &mut App, ui: &mut egui::Ui) {
                         let playing_here = context_here && app.believed_playing();
                         let button = Rect::from_center_size(
                             pos2(rect.right() - 28.0, rect.center().y),
-                            Vec2::splat(40.0),
+                            Vec2::splat(disc),
                         );
                         let mut child =
                             ui.new_child(egui::UiBuilder::new().max_rect(button).layout(
@@ -276,7 +288,7 @@ fn quick_access(app: &mut App, ui: &mut egui::Ui) {
                             } else {
                                 Icon::PlayFilled
                             },
-                            40.0,
+                            disc,
                             palette.accent,
                             palette.accent_hover,
                             palette.on_accent,
@@ -900,7 +912,7 @@ fn track_list(
                 number: None,
                 item: &item,
                 context: &context,
-                show_cover: !app.settings.tracklist_compact,
+                show_cover: !app.compact_lists(),
                 show_album: true,
                 added_at: None,
                 added_by: None,
@@ -908,7 +920,7 @@ fn track_list(
                 show_added_by: false,
                 show_plays: false,
                 compact: false,
-                thin: app.settings.tracklist_compact,
+                thin: app.compact_lists(),
                 shift: 0.0,
                 picked: false,
                 picked_songs: &[],
@@ -980,7 +992,7 @@ fn top_tracks(app: &mut App, ui: &mut egui::Ui) {
                 number: None,
                 item: &item,
                 context: &context,
-                show_cover: !app.settings.tracklist_compact,
+                show_cover: !app.compact_lists(),
                 show_album: true,
                 added_at: None,
                 added_by: None,
@@ -988,7 +1000,7 @@ fn top_tracks(app: &mut App, ui: &mut egui::Ui) {
                 show_added_by: false,
                 show_plays: false,
                 compact: false,
-                thin: app.settings.tracklist_compact,
+                thin: app.compact_lists(),
                 shift: 0.0,
                 picked: false,
                 picked_songs: &[],

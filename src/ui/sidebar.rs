@@ -309,7 +309,7 @@ fn finish_entry_interaction(
             app.actions.push(Action::Open(entry.page.clone()));
         }
     }
-    if !app.settings.sidebar_grid
+    if (!app.settings.sidebar_grid || app.one_window)
         && response.double_clicked()
         && entry.folder.is_none()
         && !cover_took_click
@@ -560,7 +560,7 @@ fn permute<T>(entries: &mut [T], order: &[usize]) {
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
     let expanded_art = has_expanded_art(app);
-    let floating_art = app.settings.sidebar_grid && expanded_art;
+    let floating_art = app.settings.sidebar_grid && !app.one_window && expanded_art;
     // The traffic lights float over the top-left of the sidebar now, so the
     // first nav row has to start below them.
     let top = 12
@@ -1149,7 +1149,10 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
             } else {
                 (Icon::LayoutGrid, gettext(locale, "Show as grid"))
             };
-            if theme::icon_button(ui, icon, 16.0, palette.secondary, palette.text, &label).clicked()
+            // The one window's library is always a list.
+            if !app.one_window
+                && theme::icon_button(ui, icon, 16.0, palette.secondary, palette.text, &label)
+                    .clicked()
             {
                 app.actions.push(Action::SetLibraryGrid(!grid));
             }
@@ -1454,7 +1457,7 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
                     },
                 );
             }
-            if app.settings.sidebar_grid {
+            if app.settings.sidebar_grid && !app.one_window {
                 library_grid(
                     app,
                     ui,
@@ -1471,8 +1474,10 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
                 return;
             }
 
-            let compact = app.settings.sidebar_compact;
-            let row_height = if compact {
+            let compact = app.compact_sidebar();
+            let row_height = if app.one_window {
+                theme::WINAMP_ROW_HEIGHT
+            } else if compact {
                 COMPACT_ROW_HEIGHT
             } else {
                 DEFAULT_ROW_HEIGHT
@@ -1499,7 +1504,7 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
             let art = app.backend.art().clone();
             super::widgets::virtual_rows(ui, entries.len(), row_height, |ui, index| {
                 let entry = &entries[index];
-                if !app.settings.sidebar_compact
+                if !app.compact_sidebar()
                     && let Some(image) = &entry.image
                 {
                     // Prepare the enlarged preview before this row is opened.

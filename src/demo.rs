@@ -9492,6 +9492,93 @@ mod tests {
         app.backend.shutdown();
     }
 
+    /// Wearing another skin recolours the whole app on the next frame.
+    #[test]
+    fn changing_skin_recolours_the_app_live() {
+        let size = egui::vec2(1400.0, 900.0);
+        let (ctx, mut app) = accessible_app("docked-recolour");
+        docked_frame(&ctx, &mut app, size);
+        let before = app.palette;
+        let mut skin = crate::skin::Skin::wide().expect("it ships with the app");
+        skin.wmp = None;
+        skin.playlist.normal = [0, 0, 0];
+        skin.playlist.normal_background = [255, 255, 255];
+        app.winamp
+            .wear(Some("Light.wsz".into()), std::sync::Arc::new(skin));
+        app.settings.skin = Some("Light.wsz".into());
+        docked_frame(&ctx, &mut app, size);
+        assert_ne!(app.palette, before);
+        assert!(!app.palette.dark);
+        assert_eq!(app.palette.window, egui::Color32::WHITE);
+        app.backend.shutdown();
+    }
+
+    /// Home's shelves are lists in the one window. A line opens what its card
+    /// did, and its cover plays it.
+    #[test]
+    fn homes_lists_open_and_play() {
+        let size = egui::vec2(1400.0, 900.0);
+        let (ctx, mut app) = accessible_app("docked-home");
+        app.open(Page::Home);
+        for _ in 0..3 {
+            docked_frame(&ctx, &mut app, size);
+        }
+        let playlist = app.home.made_for_you.get().expect("the demo has mixes")[0].clone();
+        let tree = docked_frame(&ctx, &mut app, size)
+            .platform_output
+            .accesskit_update
+            .expect("accessibility is on");
+        let line = tree
+            .nodes
+            .iter()
+            .filter_map(|(_, node)| Some((node.label()?, node.bounds()?)))
+            .find(|(label, _)| label.starts_with(&format!("{}, ", playlist.name)))
+            .map(|(_, bounds)| bounds)
+            .expect("the mix is listed");
+        assert_eq!(
+            line.y1 - line.y0,
+            f64::from(crate::theme::WINAMP_ROW_HEIGHT)
+        );
+        let y = (line.y0 + line.y1) as f32 / 2.0;
+        let hover = |app: &mut App, x: f32| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                events: vec![egui::Event::PointerMoved(egui::pos2(x, y))],
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| app.frame_ui(ui));
+            output.textures_delta.clear();
+        };
+        let cover = line.x0 as f32 + 12.0;
+        hover(&mut app, cover);
+        hover(&mut app, cover);
+        docked_click(&ctx, &mut app, size, egui::pos2(cover, y));
+        assert_eq!(app.page(), &Page::Home, "the cover plays, it does not open");
+        docked_click(&ctx, &mut app, size, egui::pos2(line.x0 as f32 + 60.0, y));
+        assert_eq!(app.page(), &Page::Playlist(playlist.id));
+        app.backend.shutdown();
+    }
+
+    /// The library's own close button folds it away, as closing Winamp's did.
+    #[test]
+    fn closing_the_library_leaves_the_player() {
+        let size = egui::vec2(1400.0, 900.0);
+        let (ctx, mut app) = accessible_app("docked-library-close");
+        for _ in 0..3 {
+            docked_frame(&ctx, &mut app, size);
+        }
+        let column = app.winamp.docked.expect("it is docked");
+        let across = ((size.x - column.width) / column.unit).floor() as u32;
+        let close = crate::skin::generic::close_button(across);
+        let at = egui::pos2(
+            column.width + (close.x as f32 + 4.5) * column.unit,
+            (close.y as f32 + 4.5) * column.unit,
+        );
+        docked_click(&ctx, &mut app, size, at);
+        assert_eq!(app.settings.fold, crate::settings::Fold::Library);
+        app.backend.shutdown();
+    }
+
     /// The player's own buttons keep the one window: its logo hides the
     /// library and Eject, which opened files, looks for music.
     #[test]
@@ -9587,7 +9674,12 @@ mod tests {
         let button: egui::Rect = ctx
             .data(|data| data.get_temp(egui::Id::unique(crate::ui::devices_button_id())))
             .expect("the button says where it is");
-        assert!(button.bottom() < 60.0, "it is in the top bar: {button:?}");
+        let bar =
+            crate::skin::generic::TOP_HEIGHT as f32 * app.winamp.docked.expect("it is docked").unit;
+        assert!(
+            button.bottom() < bar + 60.0,
+            "it is in the top bar: {button:?}"
+        );
         docked_click(&ctx, &mut app, size, button.center());
         for _ in 0..2 {
             docked_frame(&ctx, &mut app, size);
@@ -9619,7 +9711,9 @@ mod tests {
             let column = area("winamp-column");
             let sidebar = area("sidebar");
             assert_eq!(column.left(), 0.0);
-            assert!((column.right() - sidebar.left()).abs() < 0.5);
+            let edge = crate::skin::generic::LEFT_WIDTH as f32
+                * app.winamp.docked.expect("it is docked").unit;
+            assert!((column.right() + edge - sidebar.left()).abs() < 0.5);
             assert!(sidebar.right() < width);
             assert!(column.bottom() <= height + 0.5);
             assert!(

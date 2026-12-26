@@ -1329,6 +1329,13 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     for index in [8, 9, 10] {
         appearance_rows[index].available &= visualizers;
     }
+    if app.one_window {
+        // The skin decides these: themes, art colours, compact lists, and
+        // the light and dark pair.
+        for index in [0, 2, 3, 4, 11, 12] {
+            appearance_rows[index].available = false;
+        }
+    }
     if section_matches(&needle, &appearance, &appearance_rows) {
         any_visible = true;
         section(ui, &palette, &appearance, |ui| {

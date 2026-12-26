@@ -19,6 +19,7 @@ pub mod player_bar;
 mod prerelease;
 pub mod queue;
 pub mod radio;
+pub(crate) mod retro;
 pub mod search;
 pub mod settings;
 pub mod show;
@@ -100,11 +101,17 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     }
     // Full screen lyrics cover the docked player, so they keep the bar.
     let docked = app.docked();
+    widgets::list_shelves(ctx, app.one_window);
     // A dialog needs more room than the player has.
     if app.dialog.is_some() && app.settings.fold == crate::settings::Fold::Library {
         app.settings.fold = crate::settings::Fold::None;
         app.settings_dirty = true;
     }
+    let frame_unit = if app.one_window {
+        winamp::column::unit(app, ui)
+    } else {
+        1.0
+    };
     if docked && app.settings.fold == crate::settings::Fold::Library {
         winamp::column::alone(app, ui);
         toasts(app, ctx, 16.0);
@@ -112,6 +119,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     }
     if docked {
         let library = topbar::least_width(ctx)
+            + winamp::panel::SIDES as f32 / ctx.pixels_per_point()
             + if app.settings.sidebar_visible {
                 SIDEBAR_MIN_WIDTH
             } else {
@@ -124,6 +132,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     if app.lyrics_fullscreen.is_some() {
         lyrics::fullscreen(app, ui);
     } else {
+        if app.one_window {
+            winamp::panel::frame(app, ui, frame_unit);
+        }
         if app.settings.sidebar_visible {
             sidebar::show(app, ui);
         }
@@ -209,7 +220,7 @@ fn keep_room_for_panels(app: &App, ctx: &Context) {
         && app.soloist_view() == crate::app::SoloistView::App;
     // The docked player keeps room for its smallest size.
     let column = if panels && app.docked() {
-        crate::skin::layout::WINDOW_WIDTH as f32 / ctx.pixels_per_point()
+        (crate::skin::layout::WINDOW_WIDTH + winamp::panel::SIDES) as f32 / ctx.pixels_per_point()
     } else {
         0.0
     };
@@ -339,6 +350,10 @@ where
 }
 
 fn page_tint(app: &mut App) -> Option<Color32> {
+    // The skin colours the pages; covers do not.
+    if app.one_window {
+        return None;
+    }
     let page = app.page().clone();
     let image = match &page {
         Page::Playlist(id) => app

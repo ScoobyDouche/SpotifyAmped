@@ -184,6 +184,19 @@ fn background(skin: &Skin) -> Color32 {
     Color32::from_rgb(r, g, b)
 }
 
+/// The size of a skin pixel for the library's frame: the player's.
+pub fn unit(app: &App, ui: &Ui) -> f32 {
+    let ctx = ui.ctx();
+    let library = crate::ui::topbar::least_width(ctx) + crate::ui::SIDEBAR_MIN_WIDTH;
+    fit(
+        &app.settings,
+        ui.available_size(),
+        library,
+        ctx.pixels_per_point(),
+    )
+    .unit
+}
+
 /// Draws the column on the left of the window. `library_min` is the width
 /// everything beside it needs.
 pub fn show(app: &mut App, ui: &mut Ui, library_min: f32) {

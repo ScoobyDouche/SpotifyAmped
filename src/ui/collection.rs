@@ -1749,7 +1749,7 @@ fn table_contents(app: &mut App, ui: &mut egui::Ui, table: Table<'_>) {
         },
         table.items_revision,
     );
-    let thin = app.settings.tracklist_compact;
+    let thin = app.compact_lists();
     let show_cover = !thin && table.show_cover;
     let size = if thin {
         fastframe_ui::Size::XSmall
@@ -1759,7 +1759,7 @@ fn table_contents(app: &mut App, ui: &mut egui::Ui, table: Table<'_>) {
     // The song lists' row heights, and no padding in the cells: each cell
     // keeps the insets the song lists always had.
     let row_height = if thin {
-        theme::THIN_ROW_HEIGHT
+        app.thin_row_height()
     } else {
         theme::ROW_HEIGHT
     };
