@@ -181,4 +181,38 @@ mod tests {
         square(&mut dot, &palette);
         assert!(matches!(dot, Shape::Circle(_)));
     }
+
+    /// Squaring a focused button leaves the ring that says it has focus.
+    #[test]
+    fn keyboard_focus_is_still_visible() {
+        let ctx = egui::Context::default();
+        let palette = Palette::dark();
+        let mut ring = Stroke::NONE;
+        let mut shapes = Vec::new();
+        for _ in 0..2 {
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                ring = ui.visuals().selection.stroke;
+                let (rect, response) =
+                    ui.allocate_exact_size(Vec2::new(80.0, 28.0), egui::Sense::click());
+                ui.painter().rect_filled(rect, 8.0, palette.surface);
+                response.request_focus();
+                crate::theme::focus_ring(ui, &response);
+                finish(ui.ctx(), &palette);
+            });
+            output.textures_delta.clear();
+            shapes = output.shapes;
+        }
+        let bevel = shapes
+            .iter()
+            .position(|clipped| matches!(&clipped.shape, Shape::Vec(parts) if parts.len() == 5))
+            .expect("the button has its edges");
+        let focus = shapes
+            .iter()
+            .position(|clipped| {
+                matches!(&clipped.shape, Shape::Rect(rect)
+                    if rect.stroke == ring && ring.width > 0.0)
+            })
+            .expect("the ring is drawn");
+        assert!(focus > bevel, "the ring is over the button");
+    }
 }

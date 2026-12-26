@@ -21,7 +21,7 @@ pub fn page(app: &mut App, ui: &mut egui::Ui) {
         theme::text(
             ui,
             gettext(app.locale, "Queue"),
-            theme::bold(28.0),
+            theme::bold(if app.one_window { 18.0 } else { 28.0 }),
             palette.text,
         );
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -423,7 +423,7 @@ fn contents(app: &mut App, ui: &mut egui::Ui, compact: bool) {
                 number: Some(1),
                 item: current,
                 context: &context,
-                show_cover: true,
+                show_cover: !app.one_window,
                 show_album: !compact,
                 added_at: None,
                 added_by: None,
@@ -431,7 +431,7 @@ fn contents(app: &mut App, ui: &mut egui::Ui, compact: bool) {
                 show_added_by: false,
                 show_plays: false,
                 compact,
-                thin: false,
+                thin: app.one_window,
                 shift: 0.0,
                 picked: false,
                 picked_songs: &[],
@@ -464,7 +464,9 @@ fn contents(app: &mut App, ui: &mut egui::Ui, compact: bool) {
         );
         return;
     }
-    let row_height = if compact {
+    let row_height = if app.one_window {
+        app.thin_row_height()
+    } else if compact {
         theme::COMPACT_ROW_HEIGHT
     } else {
         theme::ROW_HEIGHT
@@ -685,7 +687,11 @@ fn recents_contents(app: &mut App, ui: &mut egui::Ui) {
         ui.add_space(6.0);
     }
 
-    let row_height = theme::COMPACT_ROW_HEIGHT;
+    let row_height = if app.one_window {
+        app.thin_row_height()
+    } else {
+        theme::COMPACT_ROW_HEIGHT
+    };
     // Build PlayableItems on the fly; virtual_rows needs stable index.
     widgets::virtual_rows(ui, items.len(), row_height, |ui, index| {
         let entry = &items[index];
@@ -700,7 +706,7 @@ fn recents_contents(app: &mut App, ui: &mut egui::Ui) {
                 number: None,
                 item: &item,
                 context: &context,
-                show_cover: true,
+                show_cover: !app.one_window,
                 show_album: false,
                 added_at: entry.played_at.as_deref(),
                 added_by: None,
@@ -708,7 +714,7 @@ fn recents_contents(app: &mut App, ui: &mut egui::Ui) {
                 show_added_by: false,
                 show_plays: false,
                 compact: true,
-                thin: false,
+                thin: app.one_window,
                 shift: 0.0,
                 picked: false,
                 picked_songs: &[],
@@ -756,6 +762,10 @@ fn warm_queue_covers(
     row_height: f32,
     compact: bool,
 ) {
+    // The one window's rows have no covers.
+    if app.one_window {
+        return;
+    }
     let songs = app.queue.get().map(|queue| queue.queue.as_slice());
     widgets::warm_row_covers(ui, app, count, row_height, compact, |index| {
         songs?.get(first + index)
@@ -782,7 +792,7 @@ fn queue_row(app: &mut App, ui: &mut egui::Ui, index: usize, compact: bool, shif
             number: Some(index + 1),
             item: &item,
             context: &RowContext::Queue,
-            show_cover: true,
+            show_cover: !app.one_window,
             show_album: !compact,
             added_at: None,
             added_by: None,
@@ -790,7 +800,7 @@ fn queue_row(app: &mut App, ui: &mut egui::Ui, index: usize, compact: bool, shif
             show_added_by: false,
             show_plays: false,
             compact,
-            thin: false,
+            thin: app.one_window,
             shift,
             picked: false,
             picked_songs: &[],

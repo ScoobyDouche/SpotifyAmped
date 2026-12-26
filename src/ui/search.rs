@@ -146,7 +146,7 @@ fn all(app: &mut App, ui: &mut egui::Ui, results: &SearchResults) {
             artist.name.to_lowercase() == query
                 || results.tracks.as_ref().is_none_or(|t| t.items.is_empty())
         });
-    let top_art = app.art_px(TOP_RESULT_ART);
+    let top_art = app.art_px(TopResultLook::of(app).art);
     let wide = ui.available_width() > 720.0;
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = 24.0;
@@ -303,8 +303,43 @@ enum TopResultSubtitle<'a> {
     SongArtists(&'a [ArtistRef]),
 }
 
-/// The top result's cover size.
-const TOP_RESULT_ART: f32 = 96.0;
+/// The top result's sizes: a card with the cover over the name, or in the
+/// one window two lines of text beside a small cover.
+struct TopResultLook {
+    height: f32,
+    padding: f32,
+    art: f32,
+    title: f32,
+    title_y: f32,
+    subtitle_y: f32,
+    button: f32,
+}
+
+impl TopResultLook {
+    fn of(app: &App) -> Self {
+        if app.one_window {
+            Self {
+                height: 64.0,
+                padding: 8.0,
+                art: 48.0,
+                title: 16.0,
+                title_y: 22.0,
+                subtitle_y: 43.0,
+                button: 28.0,
+            }
+        } else {
+            Self {
+                height: 232.0,
+                padding: 20.0,
+                art: 96.0,
+                title: 26.0,
+                title_y: 16.0,
+                subtitle_y: 46.0,
+                button: 48.0,
+            }
+        }
+    }
+}
 
 #[allow(clippy::too_many_arguments)]
 fn top_result(
@@ -320,8 +355,9 @@ fn top_result(
 ) {
     let palette = app.palette;
     let mut subtitle_clicked = false;
+    let look = TopResultLook::of(app);
     let (rect, response) =
-        ui.allocate_exact_size(vec2(ui.available_width(), 232.0), Sense::click());
+        ui.allocate_exact_size(vec2(ui.available_width(), look.height), Sense::click());
     if ui.is_rect_visible(rect) {
         let hovered = ui.rect_contains_pointer(rect);
         let fill = if hovered {
@@ -332,8 +368,10 @@ fn top_result(
         ui.painter()
             .rect_filled(rect, CornerRadius::same(theme::RADIUS), fill);
         let image_rect =
-            Rect::from_min_size(rect.min + vec2(20.0, 20.0), Vec2::splat(TOP_RESULT_ART));
-        widgets::paint_shadow(ui, &palette, image_rect, if round { 48.0 } else { 6.0 });
+            Rect::from_min_size(rect.min + Vec2::splat(look.padding), Vec2::splat(look.art));
+        if !app.one_window {
+            widgets::paint_shadow(ui, &palette, image_rect, if round { 48.0 } else { 6.0 });
+        }
         widgets::paint_cover(
             ui,
             &palette,
@@ -343,25 +381,35 @@ fn top_result(
             if round { Icon::User } else { Icon::Music },
             Some(app.backend.art()),
         );
-        let text_clip = Rect::from_min_max(
-            pos2(rect.left() + 20.0, image_rect.bottom() + 12.0),
-            pos2(rect.right() - 20.0, rect.bottom()),
-        );
+        let text_clip = if app.one_window {
+            Rect::from_min_max(
+                pos2(image_rect.right() + 10.0, rect.top()),
+                pos2(
+                    rect.right() - look.button - 2.0 * look.padding,
+                    rect.bottom(),
+                ),
+            )
+        } else {
+            Rect::from_min_max(
+                pos2(rect.left() + 20.0, image_rect.bottom() + 12.0),
+                pos2(rect.right() - 20.0, rect.bottom()),
+            )
+        };
         let painter = ui.painter().with_clip_rect(text_clip);
         crate::bidi::paint_line(
             &painter,
             text_clip.left(),
             text_clip.right(),
-            text_clip.top() + 16.0,
+            text_clip.top() + look.title_y,
             title,
-            theme::bold(26.0),
+            theme::bold(look.title),
             palette.text,
         );
         match subtitle {
             TopResultSubtitle::SongArtists(artists) => {
                 let subtitle_rect = Rect::from_min_max(
-                    pos2(text_clip.left(), text_clip.top() + 36.0),
-                    pos2(text_clip.right(), text_clip.top() + 56.0),
+                    pos2(text_clip.left(), text_clip.top() + look.subtitle_y - 10.0),
+                    pos2(text_clip.right(), text_clip.top() + look.subtitle_y + 10.0),
                 );
                 let mut child = ui.new_child(
                     egui::UiBuilder::new()
@@ -390,7 +438,7 @@ fn top_result(
                     &painter,
                     text_clip.left(),
                     text_clip.right(),
-                    text_clip.top() + 46.0,
+                    text_clip.top() + look.subtitle_y,
                     subtitle,
                     theme::regular(13.5),
                     palette.secondary,
@@ -399,8 +447,15 @@ fn top_result(
         }
         if hovered && let Some(uri) = &play_uri {
             let button = Rect::from_center_size(
-                pos2(rect.right() - 44.0, rect.bottom() - 44.0),
-                Vec2::splat(48.0),
+                if app.one_window {
+                    pos2(
+                        rect.right() - look.padding - look.button / 2.0,
+                        rect.center().y,
+                    )
+                } else {
+                    pos2(rect.right() - 44.0, rect.bottom() - 44.0)
+                },
+                Vec2::splat(look.button),
             );
             let mut child = ui.new_child(
                 egui::UiBuilder::new()
@@ -410,7 +465,7 @@ fn top_result(
             if theme::circle_button(
                 &mut child,
                 Icon::PlayFilled,
-                48.0,
+                look.button,
                 palette.accent,
                 palette.accent_hover,
                 palette.on_accent,
@@ -455,6 +510,11 @@ fn songs(app: &mut App, ui: &mut egui::Ui, results: &SearchResults, limit: usize
         .cloned()
         .map(PlayableItem::Track)
         .collect();
+    let gap = ui.spacing().item_spacing.y;
+    if app.one_window {
+        // Lines of one list, as in a playlist.
+        ui.spacing_mut().item_spacing.y = 0.0;
+    }
     for (index, item) in items.iter().take(limit).enumerate() {
         // A search result plays on its own, and Spotify continues with what
         // follows it (autoplay), as the Spotify apps do; the other results are
@@ -468,7 +528,7 @@ fn songs(app: &mut App, ui: &mut egui::Ui, results: &SearchResults, limit: usize
                 number: None,
                 item,
                 context: &context,
-                show_cover: true,
+                show_cover: !app.one_window,
                 show_album: limit == usize::MAX,
                 added_at: None,
                 added_by: None,
@@ -476,7 +536,7 @@ fn songs(app: &mut App, ui: &mut egui::Ui, results: &SearchResults, limit: usize
                 show_added_by: false,
                 show_plays: false,
                 compact: limit != usize::MAX,
-                thin: false,
+                thin: app.one_window,
                 shift: 0.0,
                 picked: false,
                 picked_songs: &[],
@@ -485,6 +545,7 @@ fn songs(app: &mut App, ui: &mut egui::Ui, results: &SearchResults, limit: usize
             },
         );
     }
+    ui.spacing_mut().item_spacing.y = gap;
 }
 
 fn artist_card(app: &mut App, ui: &mut egui::Ui, artist: &Artist) {

@@ -9559,6 +9559,165 @@ mod tests {
         app.backend.shutdown();
     }
 
+    /// The song rows on screen in the one window, by what a screen reader
+    /// calls them.
+    fn docked_song_rows(ctx: &egui::Context, app: &mut App, size: egui::Vec2) -> Vec<egui::Rect> {
+        for _ in 0..3 {
+            docked_frame(ctx, app, size);
+        }
+        docked_frame(ctx, app, size)
+            .platform_output
+            .accesskit_update
+            .expect("accessibility is on")
+            .nodes
+            .iter()
+            .filter(|(_, node)| {
+                node.label()
+                    .is_some_and(|label| label.starts_with("Play ") && label.contains(", "))
+            })
+            .filter_map(|(_, node)| node.bounds())
+            .map(|bounds| {
+                egui::Rect::from_min_max(
+                    egui::pos2(bounds.x0 as f32, bounds.y0 as f32),
+                    egui::pos2(bounds.x1 as f32, bounds.y1 as f32),
+                )
+            })
+            .collect()
+    }
+
+    /// Search and the queue are the same tight lists as a playlist's.
+    #[test]
+    fn search_and_queue_rows_are_as_tight_as_a_playlists() {
+        let size = egui::vec2(1400.0, 900.0);
+        let (ctx, mut app) = accessible_app("docked-tight-rows");
+        for (page, filter) in [
+            (Page::Search, SearchFilter::All),
+            (Page::Search, SearchFilter::Songs),
+            (Page::Queue, SearchFilter::All),
+        ] {
+            app.open(page.clone());
+            app.search.filter = filter;
+            let rows = docked_song_rows(&ctx, &mut app, size);
+            assert!(rows.len() >= 4, "{page:?} {filter:?}: {} rows", rows.len());
+            for row in rows {
+                assert_eq!(
+                    row.height(),
+                    crate::theme::WINAMP_ROW_HEIGHT,
+                    "{page:?} {filter:?}"
+                );
+            }
+        }
+        app.backend.shutdown();
+    }
+
+    /// The side panel, which shows once the player is folded away, too.
+    #[test]
+    fn the_queue_panels_rows_are_tight_too() {
+        let size = egui::vec2(1400.0, 900.0);
+        let (ctx, mut app) = accessible_app("docked-queue-panel");
+        app.open(Page::Settings);
+        app.settings.fold = crate::settings::Fold::Player;
+        app.show_queue_panel = true;
+        let rows = docked_song_rows(&ctx, &mut app, size);
+        assert!(rows.len() >= 4, "{} rows", rows.len());
+        for row in rows {
+            assert_eq!(row.height(), crate::theme::WINAMP_ROW_HEIGHT);
+        }
+        app.backend.shutdown();
+    }
+
+    /// Whatever a song is called, its name stays inside its own row.
+    #[test]
+    fn long_and_non_latin_titles_stay_in_their_row() {
+        let size = egui::vec2(1400.0, 900.0);
+        let (ctx, mut app) = accessible_app("docked-long-titles");
+        let names = [
+            "東京の夜に降る雨".repeat(12),
+            "\u{623}\u{63a}\u{646}\u{64a}\u{629} ".repeat(24),
+            "🎵🔥👨‍👩‍👧 ".repeat(20),
+            "W".repeat(200),
+        ];
+        let Loadable::Loaded(results) = &mut app.search.results else {
+            panic!("demo search results");
+        };
+        let tracks = &mut results.tracks.as_mut().expect("songs").items;
+        for (track, name) in tracks.iter_mut().zip(&names) {
+            track.name = name.clone();
+        }
+        app.open(Page::Search);
+        app.search.filter = SearchFilter::Songs;
+        let rows = docked_song_rows(&ctx, &mut app, size);
+        assert!(rows.len() >= names.len());
+        let output = docked_frame(&ctx, &mut app, size);
+        for name in &names {
+            let start: String = name.chars().take(4).collect();
+            let mut seen = false;
+            for clipped in &output.shapes {
+                let egui::Shape::Text(text) = &clipped.shape else {
+                    continue;
+                };
+                let drawn = text.visual_bounding_rect().intersect(clipped.clip_rect);
+                if !text.galley.text().contains(&start) || !drawn.is_positive() {
+                    continue;
+                }
+                seen = true;
+                assert!(
+                    rows.iter().any(|row| row.expand(0.5).contains_rect(drawn)),
+                    "{start} at {drawn:?} leaves its row"
+                );
+            }
+            assert!(seen, "{start} was not drawn");
+        }
+        app.backend.shutdown();
+    }
+
+    /// The best match is a line or two, not a poster, and still plays.
+    #[test]
+    fn the_top_result_is_small_and_plays() {
+        let size = egui::vec2(1400.0, 900.0);
+        let (ctx, mut app) = accessible_app("docked-top-result");
+        app.open(Page::Search);
+        app.search.filter = SearchFilter::All;
+        let heading = docked_place(&ctx, &mut app, size, "Top result").expect("a heading");
+        let rows = docked_song_rows(&ctx, &mut app, size);
+        let first = rows
+            .iter()
+            .map(|row| row.top())
+            .fold(f32::INFINITY, f32::min);
+        assert!(first - heading.bottom() < 140.0, "{heading:?} to {first}");
+        let at = egui::pos2(heading.left() + 90.0, heading.bottom() + 24.0);
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+            events: vec![egui::Event::PointerMoved(at)],
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| app.frame_ui(ui));
+        output.textures_delta.clear();
+        assert!(
+            docked_place(&ctx, &mut app, size, "Play").is_some(),
+            "pointing at it offers to play it"
+        );
+        docked_click(&ctx, &mut app, size, at);
+        assert!(matches!(app.page(), Page::Artist(_)), "{:?}", app.page());
+        app.backend.shutdown();
+    }
+
+    /// At the window's smallest the top bar leaves buttons out rather than
+    /// drawing them over each other, and the search field stays.
+    #[test]
+    fn a_small_window_keeps_the_top_bars_buttons_apart() {
+        let size = egui::Vec2::from(crate::window::MAIN_MIN_SIZE);
+        let (ctx, mut app) = accessible_app("docked-small-topbar");
+        let forward = docked_place(&ctx, &mut app, size, "Forward").expect("it is drawn");
+        let devices =
+            docked_place(&ctx, &mut app, size, "Connect to a device").expect("it is drawn");
+        assert!(
+            devices.left() - forward.right() >= 50.0,
+            "{forward:?} {devices:?}"
+        );
+        app.backend.shutdown();
+    }
+
     /// The library's own close button folds it away, as closing Winamp's did.
     #[test]
     fn closing_the_library_leaves_the_player() {

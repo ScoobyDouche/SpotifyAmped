@@ -198,10 +198,10 @@ fn quick_access(app: &mut App, ui: &mut egui::Ui) {
     let gap = 10.0;
     let tile_width = (available - gap * (columns as f32 - 1.0)) / columns as f32;
     // The one window's tiles are lines of a list.
-    let (height, gap, disc) = if app.one_window {
-        (theme::WINAMP_ROW_HEIGHT + 2.0, 2.0, 20.0)
+    let (height, disc) = if app.one_window {
+        (theme::WINAMP_ROW_HEIGHT + 2.0, 20.0)
     } else {
-        (TILE_HEIGHT, gap, 40.0)
+        (TILE_HEIGHT, 40.0)
     };
     let title = if app.one_window {
         theme::regular(13.0)

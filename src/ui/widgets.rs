@@ -1896,7 +1896,12 @@ fn columns(width: f32, row: &TrackRow<'_>) -> Columns {
     let wide = width > 760.0;
     let medium = width > 560.0;
     Columns {
-        number: if row.compact { 0.0 } else { 44.0 },
+        // Without a cover to play it from, a narrow row keeps its number.
+        number: match (row.compact, row.thin) {
+            (true, false) => 0.0,
+            (true, true) => 32.0,
+            _ => 44.0,
+        },
         cover: if row.show_cover {
             if row.compact { 44.0 } else { 52.0 }
         } else {

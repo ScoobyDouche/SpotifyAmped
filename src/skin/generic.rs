@@ -94,6 +94,13 @@ fn down(pieces: &mut Vec<Piece>, tile: Sprite, x: u32, y: u32, height: u32) {
     }
 }
 
+/// Whether a sheet is big enough to hold every piece of the frame. Its
+/// letters may still be missing.
+pub fn holds_frame(gen_sheet: &Bitmap) -> bool {
+    gen_sheet.width >= MIDDLE_RIGHT_FOOT.x + MIDDLE_RIGHT_FOOT.width
+        && gen_sheet.height >= BOTTOM_FILL.y + BOTTOM_FILL.height
+}
+
 /// Every piece of the frame of a window this big, with a title this wide
 /// (see [`title_width`]) centred on its bar. Sizes below the minimum are
 /// taken as the minimum.

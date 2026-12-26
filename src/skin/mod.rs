@@ -293,6 +293,9 @@ impl Skin {
                 Some(bitmap) if sheet == Sheet::EqMain => {
                     sheets.insert(sheet, with_equalizer_sliders(bitmap));
                 }
+                Some(bitmap) if sheet == Sheet::Gen && !generic::holds_frame(&bitmap) => {
+                    log::warn!("skin {name}: {stem} is cut short and is skipped");
+                }
                 Some(bitmap) => {
                     sheets.insert(sheet, bitmap);
                 }
@@ -745,6 +748,45 @@ mod tests {
             assert!(letters.iter().all(|letter| letter.width > 0));
         }
         assert!(generic::window_background(skin.sheet(Sheet::GenEx)).is_some());
+    }
+
+    /// A frame the skin lacks, or drew too little of, is the built-in one
+    /// whole, not half a frame with holes in it.
+    #[test]
+    fn a_missing_or_cut_off_frame_is_the_built_in_one() {
+        let builtin = Skin::builtin();
+        for gen_sheet in [None, Some((194, 40)), Some((60, 109)), Some((1, 1))] {
+            let mut files = Files::from([("main.bmp".to_owned(), bmp(275, 116, [1, 1, 1]))]);
+            if let Some((width, height)) = gen_sheet {
+                files.insert("gen.bmp".into(), bmp(width, height, [9, 9, 9]));
+            }
+            let skin = Skin::from_files("cut".into(), files).unwrap();
+            assert!(
+                skin.sheet(Sheet::Gen) == builtin.sheet(Sheet::Gen),
+                "{gen_sheet:?}"
+            );
+            for (piece, _, _) in generic::frame(300, 200, 60, true) {
+                let (_, drawn) = skin.sprite(piece).expect("it is drawn");
+                assert_eq!(drawn, piece, "it is whole");
+            }
+        }
+        // One that only lacks the letters is still the skin's own.
+        let files = Files::from([("gen.bmp".to_owned(), bmp(194, 87, [9, 9, 9]))]);
+        let skin = Skin::from_files("wordless".into(), files).unwrap();
+        assert_eq!(skin.sheet(Sheet::Gen).pixel(0, 0), Some([9, 9, 9, 255]));
+    }
+
+    /// The built-in skin stands in for a missing `genex.bmp`, but its dark
+    /// grey is not this skin's colour.
+    #[test]
+    fn a_light_skin_without_genex_keeps_light_panels() {
+        let files = Files::from([("main.bmp".to_owned(), bmp(275, 116, [1, 1, 1]))]);
+        let mut skin = Skin::from_files("light".into(), files).unwrap();
+        skin.playlist.normal = [0; 3];
+        skin.playlist.normal_background = [255; 3];
+        let palette = palette::from_skin(&skin);
+        assert_eq!(palette.window, egui::Color32::WHITE);
+        assert!(palette.panel.r() >= 230, "{:?}", palette.panel);
     }
 
     #[test]

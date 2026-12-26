@@ -121,10 +121,14 @@ fn topbar_fit(room: f32, controls: f32, labelled: f32, icons: f32) -> TopbarFit 
 /// its shortcut, the device in the player bar. Listening activity is not, so
 /// it is the last of the buttons to go. The offline sign goes after
 /// everything: without it the pages still say so.
-const YIELDING: [Yielding; 7] = [
+const YIELDING: [Yielding; 9] = [
     Yielding::Settings,
     Yielding::Visualizer,
     Yielding::Friends,
+    // The one window has both within reach in the player: its lyrics tab, and
+    // its logo and Ctrl+M.
+    Yielding::Fold,
+    Yielding::Lyrics,
     Yielding::Spinner,
     Yielding::Device,
     Yielding::Update,
@@ -136,6 +140,8 @@ enum Yielding {
     Settings,
     Visualizer,
     Friends,
+    Fold,
+    Lyrics,
     Spinner,
     Device,
     Update,
@@ -439,7 +445,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 Yielding::Settings | Yielding::Friends => button,
                 Yielding::Visualizer if app.visualizers_available() => button,
                 Yielding::Spinner if busy => SPINNER_SIZE + ITEM_SPACING,
-                Yielding::Visualizer | Yielding::Spinner => 0.0,
+                Yielding::Fold if player_buttons => button,
+                Yielding::Lyrics if player_buttons => button,
+                Yielding::Visualizer | Yielding::Spinner | Yielding::Fold | Yielding::Lyrics => 0.0,
                 Yielding::Device => device_width(false),
                 Yielding::Update => update_width(false),
                 Yielding::Offline => offline_width,
@@ -722,7 +730,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 {
                     app.actions.push(Action::ToggleFriendsPanel);
                 }
-                if folds {
+                // Folded away, the player has no logo to bring it back with.
+                if folds && (!player_buttons || shows(Yielding::Fold)) {
                     use crate::settings::Fold;
                     let (tip, fold) = if player_buttons {
                         (gettext(locale, "Hide the player"), Fold::Player)
@@ -743,7 +752,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     }
                 }
                 if player_buttons {
-                    super::player_bar::lyrics_button(app, ui);
+                    if shows(Yielding::Lyrics) {
+                        super::player_bar::lyrics_button(app, ui);
+                    }
                     super::player_bar::devices_button(app, ui, now.as_ref());
                     if let Some(now) = now.as_ref().filter(|_| heart) {
                         super::player_bar::like_button(app, ui, now, ICON_BUTTON_ICON);
@@ -890,22 +901,22 @@ mod topbar_fit_tests {
     fn a_bar_below_its_least_width_leaves_out_what_does_not_fit() {
         let button = ICON_BUTTON_SIZE + ITEM_SPACING;
         let spinner = SPINNER_SIZE + ITEM_SPACING;
-        let widths = [button, button, button, spinner, CHIP, CHIP, 0.0];
+        let widths = [button, button, button, 0.0, 0.0, spinner, CHIP, CHIP, 0.0];
         let all: f32 = widths.iter().sum();
         let needed = least_width_after(0.0);
         assert_eq!(controls_to_drop(needed, needed, widths), 0);
         assert_eq!(controls_to_drop(needed - 1.0, needed, widths), 1);
         assert_eq!(controls_to_drop(needed - 40.0, needed, widths), 2);
         // A control that is away gives nothing back.
-        let no_visualizer = [button, 0.0, button, spinner, CHIP, CHIP, 0.0];
+        let no_visualizer = [button, 0.0, button, 0.0, 0.0, spinner, CHIP, CHIP, 0.0];
         assert_eq!(controls_to_drop(needed - 40.0, needed, no_visualizer), 3);
         // The offline sign stays while leaving out the rest is enough.
         assert_eq!(
             controls_to_drop(needed - all + ITEM_SPACING, needed, widths),
-            6
+            8
         );
-        assert_eq!(controls_to_drop(needed - all, needed, widths), 7);
-        assert_eq!(controls_to_drop(0.0, needed, widths), 7);
+        assert_eq!(controls_to_drop(needed - all, needed, widths), 9);
+        assert_eq!(controls_to_drop(0.0, needed, widths), 9);
     }
 
     #[test]
