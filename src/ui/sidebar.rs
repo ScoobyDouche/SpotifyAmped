@@ -566,7 +566,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let top = 12
         + theme::titlebar_inset(ui.ctx()) as i8
         + super::linux_left_controls_inset(ui.ctx()) as i8;
-    let beside = if app.show_queue_panel || app.show_lyrics_panel || app.show_friends_panel {
+    let beside = if app.show_queue_panel || app.lyrics_beside_page() || app.show_friends_panel {
         theme::SIDE_PANEL_MIN_WIDTH
     } else {
         0.0
@@ -591,7 +591,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         }));
     let response = panel.show(ui, |ui| {
         let mut above;
-        let ui = if app.one_window {
+        let ui = if app.docked() {
             let whole = ui.max_rect();
             let split = whole.bottom() - super::player_bar::CARD_HEIGHT;
             let (rest, card) = whole.split_top_bottom_at_y(split);

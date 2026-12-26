@@ -207,10 +207,6 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                                 .spacing([24.0, 8.0])
                                 .show(ui, |ui| {
                                     for (keys, description) in super::keys::shortcuts(locale) {
-                                        // One window has no mini player to go to.
-                                        if app.one_window && keys == super::keys::WINAMP_SHORTCUT {
-                                            continue;
-                                        }
                                         cell(ui, &keys, theme::semibold(13.0), palette.text);
                                         cell(
                                             ui,

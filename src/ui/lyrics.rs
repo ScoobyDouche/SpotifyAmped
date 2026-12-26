@@ -10,6 +10,11 @@ use crate::theme::{self, Icon};
 use super::widgets;
 
 const LINE_SIZE: f32 = 19.0;
+/// How strong the lines not being sung are.
+const QUIET: f32 = 0.45;
+/// The same in the docked player, whose smaller text in a skin's colours
+/// needs more to be read.
+const DOCKED_QUIET: f32 = 0.75;
 const LINE_GAP: f32 = 10.0;
 /// The gap between lines in full screen, wider than the panel's.
 const FULLSCREEN_LINE_GAP: f32 = 27.0;
@@ -435,7 +440,7 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
             });
         });
         ui.add_space(8.0);
-        contents(app, ui);
+        contents(app, ui, LINE_SIZE, QUIET);
     });
     let current_width = response.response.rect.width();
     if (app.settings.lyrics_width - current_width).abs() > 1.0
@@ -446,7 +451,25 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
     }
 }
 
-fn contents(app: &mut App, ui: &mut egui::Ui) {
+/// The lyrics in the docked playlist's place, in its colours: `text` for the
+/// lines and `sung` for the one being sung.
+pub(super) fn docked(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    text: egui::Color32,
+    sung: egui::Color32,
+    size: f32,
+) {
+    let palette = app.palette;
+    app.palette.text = text;
+    app.palette.secondary = text;
+    app.palette.dim = text;
+    app.palette.accent = sung;
+    contents(app, ui, size, DOCKED_QUIET);
+    app.palette = palette;
+}
+
+fn contents(app: &mut App, ui: &mut egui::Ui, size: f32, quiet: f32) {
     let palette = app.palette;
     let Some(now) = app.now_playing() else {
         widgets::empty_state(
@@ -534,7 +557,7 @@ fn contents(app: &mut App, ui: &mut egui::Ui) {
     // The line being sung is bold and in the accent colour; every other
     // line is quiet, regular text, the same before and after it has been
     // sung. A line takes 220 ms to light up or fade, as in omarchy-lyrics.
-    let quiet = palette.text.gamma_multiply(0.45);
+    let quiet = palette.text.gamma_multiply(quiet);
     let mut sung_in_view = false;
     let scroll = crate::autoscroll::show(
         ui,
@@ -566,9 +589,9 @@ fn contents(app: &mut App, ui: &mut egui::Ui) {
                 );
                 let color = blend(quiet, palette.accent, lit);
                 let font = if lit > 0.5 {
-                    theme::bold(LINE_SIZE)
+                    theme::bold(size)
                 } else {
-                    theme::regular(LINE_SIZE)
+                    theme::regular(size)
                 };
                 // A timed line with no words is the band playing on.
                 let text = if line.text.is_empty() && lyrics.synced {

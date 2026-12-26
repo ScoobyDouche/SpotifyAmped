@@ -85,8 +85,15 @@ pub(super) fn show(
     }
 
     let (rows, queue_uris) = rows(app, now);
-    list(app, view, &rows, height);
-    scrollbar(app, view, rows.len(), height);
+    if app.one_window {
+        tabs(app, view, height);
+    }
+    if app.one_window && app.show_lyrics_panel {
+        lyrics(app, view, height);
+    } else {
+        list(app, view, &rows, height);
+        scrollbar(app, view, rows.len(), height);
+    }
     if stretches {
         grip(app, view, height);
     }
@@ -275,8 +282,117 @@ fn list_area(height: u32) -> Area {
     )
 }
 
-fn rows_visible(height: u32) -> usize {
-    (list_area(height).height / layout::PLAYLIST_TRACK_HEIGHT) as usize
+/// How tall the tabs over the docked list are.
+const TABS: u32 = 13;
+
+/// The list with the docked player's tabs taken off its top.
+fn shown_area(app: &App, height: u32) -> Area {
+    let area = list_area(height);
+    if app.one_window {
+        Area::new(area.x, area.y + TABS, area.width, area.height - TABS)
+    } else {
+        area
+    }
+}
+
+fn rows_visible(area: Area) -> usize {
+    (area.height / layout::PLAYLIST_TRACK_HEIGHT) as usize
+}
+
+/// The docked list's tabs: the playlist, or the playing song's lyrics.
+fn tabs(app: &mut App, view: &mut View, height: u32) {
+    let style = view.skin.playlist.clone();
+    let rgb = |color: [u8; 3]| Color32::from_rgb(color[0], color[1], color[2]);
+    let area = list_area(height);
+    view.fill(
+        area.x,
+        area.y,
+        area.width,
+        TABS,
+        rgb(style.normal_background),
+    );
+    let lyrics = app.show_lyrics_panel;
+    let mut x = area.x;
+    let mut tab = |app: &mut App, view: &mut View, id: &str, label: &str, on: bool| {
+        let ctx = view.ui.ctx().clone();
+        let line = app.winamp.playlist_text.line(&ctx, label);
+        let place = Area::new(x, area.y, line.width + 10, TABS - 1);
+        x += place.width + 1;
+        let response = view.interact(place, id, Sense::click());
+        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, on, label));
+        if on || response.hovered() {
+            view.fill(
+                place.x,
+                place.y,
+                place.width,
+                place.height,
+                rgb(style.selected_background),
+            );
+        }
+        let text = Area::new(
+            place.x + 5,
+            place.y + place.height.saturating_sub(line.height) / 2,
+            line.width,
+            line.height,
+        );
+        view.ui.painter().image(
+            line.texture.id(),
+            view.rect(text),
+            egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+            rgb(if on { style.current } else { style.normal }),
+        );
+        response.clicked()
+    };
+    let locale = app.locale;
+    let queue = gettext(locale, "Playlist");
+    if tab(app, view, "tab-playlist", &queue, !lyrics) && lyrics {
+        app.actions.push(Action::ToggleQueuePanel);
+    }
+    let words = gettext(locale, "Lyrics");
+    if tab(app, view, "tab-lyrics", &words, lyrics) && !lyrics {
+        app.actions.push(Action::ToggleLyricsPanel);
+    }
+    // Scrolled away from the line being sung: the way back to it.
+    if lyrics
+        && !app.lyrics_following
+        && matches!(&app.lyrics, crate::model::Loadable::Loaded(Some(_)))
+    {
+        let follow = crate::i18n::pgettext(locale, "lyrics", "Follow");
+        if tab(app, view, "tab-follow", &follow, false) {
+            app.lyrics_following = true;
+            app.lyrics_line_shown = None;
+        }
+    }
+}
+
+/// The playing song's lyrics where the rows would be, in the rows' colours.
+fn lyrics(app: &mut App, view: &mut View, height: u32) {
+    let style = view.skin.playlist.clone();
+    let rgb = |color: [u8; 3]| Color32::from_rgb(color[0], color[1], color[2]);
+    let area = shown_area(app, height);
+    view.fill(
+        area.x,
+        area.y,
+        area.width,
+        area.height,
+        rgb(style.normal_background),
+    );
+    let rect = view.rect(area);
+    let mut ui = view.ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt("docked-lyrics")
+            .max_rect(rect.shrink2(egui::vec2(6.0, 0.0))),
+    );
+    ui.set_clip_rect(rect.intersect(view.ui.clip_rect()));
+    // What a scrolled list fades into at its ends.
+    ui.visuals_mut().panel_fill = rgb(style.normal_background);
+    crate::ui::lyrics::docked(
+        app,
+        &mut ui,
+        rgb(style.normal),
+        rgb(style.current),
+        (8.0 * view.unit).clamp(13.0, 18.0),
+    );
 }
 
 /// What is playing, then the queue, numbered the way Winamp numbered a
@@ -357,7 +473,7 @@ fn label(number: usize, subtitle: &str, title: &str) -> String {
 fn list(app: &mut App, view: &mut View, rows: &[Row], height: u32) {
     let style = view.skin.playlist.clone();
     let rgb = |color: [u8; 3]| Color32::from_rgb(color[0], color[1], color[2]);
-    let area = list_area(height);
+    let area = shown_area(app, height);
     view.fill(
         area.x,
         area.y,
@@ -380,7 +496,7 @@ fn list(app: &mut App, view: &mut View, rows: &[Row], height: u32) {
         });
     }
 
-    let visible = rows_visible(height);
+    let visible = rows_visible(area);
     let most = rows.len().saturating_sub(visible);
     // The wheel, over the list.
     // `contains_pointer`, not `hovered`: the rows drawn on top of the list
@@ -544,7 +660,7 @@ fn title_x(x: u32, pad: u32, room: u32, drawn: u32, title: &str) -> u32 {
 
 /// The handle in the right-hand tiles, dragged to scroll.
 fn scrollbar(app: &mut App, view: &mut View, rows: usize, height: u32) {
-    let visible = rows_visible(height);
+    let visible = rows_visible(shown_area(app, height));
     let most = rows.saturating_sub(visible);
     let top = layout::PLAYLIST_TITLE_HEIGHT;
     let travel = height
@@ -860,8 +976,8 @@ mod tests {
 
     #[test]
     fn the_list_holds_whole_rows_only() {
-        assert_eq!(rows_visible(116), 4);
-        assert_eq!(rows_visible(174), 8);
+        assert_eq!(rows_visible(list_area(116)), 4);
+        assert_eq!(rows_visible(list_area(174)), 8);
         assert_eq!(list_area(174), Area::new(12, 20, 243, 116));
     }
 

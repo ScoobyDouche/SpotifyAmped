@@ -101,6 +101,25 @@ impl PlayerBarVis {
     }
 }
 
+/// Which half of the one window is folded away.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Fold {
+    /// The player and the library side by side.
+    #[default]
+    None,
+    /// The player on its own, in a window its size.
+    Library,
+    /// The library on its own, with the controls in a bar under it.
+    Player,
+}
+
+impl Fold {
+    pub fn is_none(&self) -> bool {
+        *self == Fold::None
+    }
+}
+
 /// Mini-player visualizer mode.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -437,6 +456,12 @@ pub struct Settings {
     pub eq_shaded: bool,
     /// The main window is rolled up to its title bar.
     pub winamp_shaded: bool,
+    /// Which half of the one window is folded away.
+    #[serde(default, skip_serializing_if = "Fold::is_none")]
+    pub fold: Fold,
+    /// The window's size before its library was folded away.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unfolded_size: Option<[f32; 2]>,
     /// The MilkDrop window is open (its own window, not part of the skin).
     pub milkdrop_open: bool,
     /// How long each preset plays before the next, in seconds.
@@ -579,6 +604,8 @@ impl Default for Settings {
             playlist_shaded: false,
             eq_shaded: false,
             winamp_shaded: false,
+            fold: Fold::None,
+            unfolded_size: None,
             milkdrop_open: false,
             milkdrop_seconds: crate::milkdrop::DEFAULT_SECONDS,
             milkdrop_fps: crate::milkdrop::DEFAULT_FPS,

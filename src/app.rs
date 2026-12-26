@@ -678,7 +678,7 @@ pub struct App {
     proxy_request: u64,
     last_proxy_applied: u64,
     proxy_form_edited: bool,
-    settings_dirty: bool,
+    pub(crate) settings_dirty: bool,
     last_settings_save: Instant,
     pub backend: Backend,
     media_controls: Option<MediaControls>,
@@ -5820,6 +5820,28 @@ impl App {
     }
 
     /// Whether the skin's playlist is on screen, showing the queue.
+    /// Whether the Winamp player is on the left of this window. Full screen
+    /// lyrics cover it, and it can be folded away.
+    pub fn docked(&self) -> bool {
+        self.one_window
+            && self.lyrics_fullscreen.is_none()
+            && self.settings.fold != crate::settings::Fold::Player
+    }
+
+    /// Whether the lyrics have a panel of their own beside the page. The
+    /// docked player shows them in the playlist's place.
+    pub fn lyrics_beside_page(&self) -> bool {
+        self.show_lyrics_panel && !self.docked()
+    }
+
+    /// Something asked for a page, so the library comes back for it.
+    fn unfold_library(&mut self) {
+        if self.settings.fold == crate::settings::Fold::Library {
+            self.settings.fold = crate::settings::Fold::None;
+            self.settings_dirty = true;
+        }
+    }
+
     fn winamp_playlist_shown(&self) -> bool {
         self.wears_skin() && self.settings.playlist_open
     }
@@ -15909,6 +15931,12 @@ impl App {
         {
             self.clear_play_pending();
         }
+        if matches!(
+            &action,
+            Action::Open(_) | Action::FocusSearch | Action::Search(_) | Action::ToggleFriendsPanel
+        ) {
+            self.unfold_library();
+        }
         match action {
             Action::Open(page) => self.open(page),
             Action::OpenSongRadio { uri, track } => self.open_song_radio(&uri, &track),
@@ -16842,9 +16870,32 @@ impl App {
             }
             // The docked playlist is the queue. Full screen lyrics cover it
             // and keep their own queue column.
-            Action::ToggleQueuePanel if self.one_window && self.lyrics_fullscreen.is_none() => {
+            Action::ToggleQueuePanel if self.docked() => {
                 self.show_queue_panel = false;
-                self.apply(Action::ToggleWinampPlaylist, ctx);
+                if std::mem::take(&mut self.show_lyrics_panel) && self.settings.playlist_open {
+                    self.refresh_queue(true);
+                } else {
+                    self.apply(Action::ToggleWinampPlaylist, ctx);
+                }
+            }
+            // The lyrics take the playlist's place, so it has to be there.
+            Action::ToggleLyricsPanel if self.docked() => {
+                let seen = self.show_lyrics_panel
+                    && self.settings.playlist_open
+                    && !self.settings.playlist_shaded;
+                self.show_lyrics_panel = !seen;
+                if self.show_lyrics_panel {
+                    self.settings.playlist_open = true;
+                    self.settings.playlist_shaded = false;
+                    self.settings_dirty = true;
+                    self.lyrics_following = true;
+                    self.lyrics_line_shown = None;
+                    self.request_lyrics();
+                }
+            }
+            Action::SetFold(fold) => {
+                self.settings.fold = fold;
+                self.settings_dirty = true;
             }
             Action::ToggleQueuePanel => {
                 self.show_queue_panel = !self.show_queue_panel;
@@ -16869,7 +16920,7 @@ impl App {
                 self.show_friends_panel = !self.show_friends_panel;
                 if self.show_friends_panel {
                     self.show_queue_panel = false;
-                    self.show_lyrics_panel = false;
+                    self.show_lyrics_panel &= self.docked();
                     self.refresh_friends();
                 }
             }
@@ -17320,8 +17371,14 @@ impl App {
                     runtime.input(view, input, modifiers, std::time::Instant::now());
                 }
             }
-            // There is no other window to switch to.
-            Action::ToggleWinampWindow if self.one_window => {}
+            // The mini player is this window with the library folded away.
+            Action::ToggleWinampWindow if self.one_window => {
+                self.settings.fold = match self.settings.fold {
+                    crate::settings::Fold::Library => crate::settings::Fold::None,
+                    _ => crate::settings::Fold::Library,
+                };
+                self.settings_dirty = true;
+            }
             Action::ToggleWinampWindow => {
                 // One window at a time: this one closes and the loop in
                 // `main` opens the other kind where each was last.
@@ -25446,16 +25503,54 @@ mod tests {
         app.backend.shutdown();
     }
 
-    /// Everything is in the one window already, so what used to switch to the
-    /// other one changes nothing, wherever it is still asked for.
+    /// The mini player is the one window with its library folded away: no
+    /// other window opens, and asking for a page brings the library back.
     #[test]
-    fn the_mini_player_switch_does_nothing_in_one_window() {
+    fn the_mini_player_switch_folds_the_library() {
+        use crate::settings::Fold;
         let ctx = egui::Context::default();
         let mut app = test_app("one-window-switch");
         app.one_window = true;
         app.apply(Action::ToggleWinampWindow, &ctx);
-        assert!(!app.settings.winamp_window);
-        assert!(!app.switch_intent);
+        assert_eq!(app.settings.fold, Fold::Library);
+        assert!(!app.settings.winamp_window && !app.switch_intent);
+        app.apply(Action::ToggleWinampWindow, &ctx);
+        assert_eq!(app.settings.fold, Fold::None);
+        for action in [Action::Open(Page::Settings), Action::FocusSearch] {
+            app.settings.fold = Fold::Library;
+            app.apply(action, &ctx);
+            assert_eq!(app.settings.fold, Fold::None);
+        }
+        // From the library alone it goes straight to the player alone.
+        app.apply(Action::SetFold(Fold::Player), &ctx);
+        app.apply(Action::Open(Page::Home), &ctx);
+        assert_eq!(app.settings.fold, Fold::Player, "a page needs no player");
+        app.apply(Action::ToggleWinampWindow, &ctx);
+        assert_eq!(app.settings.fold, Fold::Library);
+        app.backend.shutdown();
+    }
+
+    /// The lyrics and the queue share the playlist's place in the docked
+    /// player: each button shows its own, and hides it only when it is seen.
+    #[test]
+    fn lyrics_and_queue_share_the_playlists_place() {
+        let ctx = egui::Context::default();
+        let mut app = test_app("one-window-lyrics");
+        app.one_window = true;
+        app.settings.playlist_open = false;
+        app.apply(Action::ToggleLyricsPanel, &ctx);
+        assert!(app.show_lyrics_panel && app.settings.playlist_open);
+        assert!(!app.lyrics_beside_page());
+        app.apply(Action::ToggleQueuePanel, &ctx);
+        assert!(!app.show_lyrics_panel && app.settings.playlist_open);
+        app.apply(Action::ToggleLyricsPanel, &ctx);
+        app.apply(Action::ToggleFriendsPanel, &ctx);
+        assert!(app.show_lyrics_panel, "friends are on the other side");
+        app.settings.playlist_shaded = true;
+        app.apply(Action::ToggleLyricsPanel, &ctx);
+        assert!(app.show_lyrics_panel && !app.settings.playlist_shaded);
+        app.apply(Action::ToggleLyricsPanel, &ctx);
+        assert!(!app.show_lyrics_panel);
         app.backend.shutdown();
     }
 

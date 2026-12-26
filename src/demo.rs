@@ -1894,6 +1894,9 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
                     app.winamp.demo_sounding = true;
                 }
             }
+            // One half of the window folded away.
+            "fold-library" => app.settings.fold = crate::settings::Fold::Library,
+            "fold-player" => app.settings.fold = crate::settings::Fold::Player,
             // The docked player's visualiser with sound to answer.
             "docked-bars" | "docked-scope" => {
                 app.settings.vis = if surface == "docked-bars" {
@@ -9084,7 +9087,7 @@ mod tests {
         let bounds = tree
             .nodes
             .iter()
-            .find(|(_, node)| node.label() == Some(label))
+            .find(|(_, node)| node.label() == Some(label) || node.value() == Some(label))
             .and_then(|(_, node)| node.bounds())?;
         Some(egui::Rect::from_min_max(
             egui::pos2(bounds.x0 as f32, bounds.y0 as f32),
@@ -9406,8 +9409,91 @@ mod tests {
         }
     }
 
-    /// The player's own buttons keep the one window: its logo goes Home and
-    /// Eject, which opened files, looks for music.
+    /// Lyrics share the playlist's place, a tab away, so they take no width
+    /// from the page.
+    #[test]
+    fn lyrics_are_a_tab_of_the_docked_playlist() {
+        let size = egui::vec2(1400.0, 900.0);
+        let (ctx, mut app) = accessible_app("docked-lyrics");
+        app.settings.eq_open = true;
+        app.settings.playlist_open = true;
+        app.show_lyrics_panel = false;
+        app.lyrics_uri = app.now_playing().map(|now| now.uri);
+        app.lyrics = crate::model::Loadable::Loaded(Some(crate::lyrics::Lyrics {
+            lines: vec![crate::lyrics::Line {
+                at_ms: None,
+                text: "Words in the player".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }));
+        for _ in 0..3 {
+            docked_frame(&ctx, &mut app, size);
+        }
+        let unit = app.winamp.docked.expect("it is docked").unit;
+        let width = app.winamp.docked.unwrap().width;
+        // The second tab, on the list's first line.
+        let words = docked_place(&ctx, &mut app, size, "Words in the player");
+        assert!(words.is_none());
+        let tabs_y = (232.0 + 20.0 + 6.0) * unit;
+        let mut x = 14.0 * unit;
+        while !app.show_lyrics_panel && x < width {
+            docked_click(&ctx, &mut app, size, egui::pos2(x, tabs_y));
+            x += 12.0 * unit;
+        }
+        assert!(app.show_lyrics_panel, "a tab opens the lyrics");
+        let words = docked_place(&ctx, &mut app, size, "Words in the player").expect("drawn");
+        assert!(words.right() <= width && words.top() > tabs_y, "{words:?}");
+        docked_click(&ctx, &mut app, size, egui::pos2(14.0 * unit, tabs_y));
+        assert!(!app.show_lyrics_panel, "the first tab is the playlist");
+        app.backend.shutdown();
+    }
+
+    /// With the library folded away the window shrinks to the player, and it
+    /// gets its size back with the library.
+    #[test]
+    fn folding_the_library_leaves_a_window_the_players_size() {
+        use crate::settings::Fold;
+        let size = egui::vec2(1400.0, 900.0);
+        let (ctx, mut app) = accessible_app("docked-fold");
+        app.settings.eq_open = true;
+        app.settings.playlist_open = true;
+        docked_frame(&ctx, &mut app, size);
+        let asked = |output: &egui::FullOutput| {
+            output.viewport_output[&egui::ViewportId::ROOT]
+                .commands
+                .iter()
+                .filter_map(|command| match command {
+                    egui::ViewportCommand::InnerSize(size) => Some(*size),
+                    _ => None,
+                })
+                .next_back()
+        };
+        app.settings.fold = Fold::Library;
+        let output = docked_frame(&ctx, &mut app, size);
+        let small = asked(&output).expect("the window follows");
+        assert_eq!(small, egui::vec2(550.0, 900.0));
+        assert_eq!(app.settings.unfolded_size, Some([1400.0, 900.0]));
+        assert!(docked_place(&ctx, &mut app, small, "Home").is_none());
+        assert_eq!(asked(&docked_frame(&ctx, &mut app, small)), None);
+        app.settings.fold = Fold::None;
+        assert_eq!(asked(&docked_frame(&ctx, &mut app, small)), Some(size));
+        // The library alone has the controls in the bar under it.
+        app.settings.fold = Fold::Player;
+        for _ in 0..2 {
+            docked_frame(&ctx, &mut app, size);
+        }
+        for label in ["Pause", "Show the player", "Connect to a device"] {
+            assert!(
+                docked_place(&ctx, &mut app, size, label).is_some(),
+                "{label} is missing"
+            );
+        }
+        app.backend.shutdown();
+    }
+
+    /// The player's own buttons keep the one window: its logo hides the
+    /// library and Eject, which opened files, looks for music.
     #[test]
     fn the_docked_players_buttons_stay_in_the_window() {
         use crate::skin::layout;
@@ -9424,9 +9510,13 @@ mod tests {
                 (area.y as f32 + area.height as f32 / 2.0) * unit,
             )
         };
+        // The logo folds the library away; what needs a page brings it back.
         docked_click(&ctx, &mut app, size, at(layout::OPTIONS_BUTTON));
-        assert_eq!(app.page(), &Page::Home);
-        docked_click(&ctx, &mut app, size, at(layout::EJECT));
+        assert_eq!(app.settings.fold, crate::settings::Fold::Library);
+        let alone = egui::vec2(550.0, 900.0);
+        docked_frame(&ctx, &mut app, alone);
+        docked_click(&ctx, &mut app, alone, at(layout::EJECT));
+        assert_eq!(app.settings.fold, crate::settings::Fold::None);
         assert_eq!(app.page(), &Page::Search);
         assert!(!app.switch_intent);
         app.backend.shutdown();

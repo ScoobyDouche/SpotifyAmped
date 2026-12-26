@@ -1579,6 +1579,8 @@ pub enum Action {
     PlayOnAnotherDevice,
     ToggleSidebar,
     ToggleQueuePanel,
+    /// Fold one half of the window away, or bring both back.
+    SetFold(crate::settings::Fold),
     ToggleLyricsPanel,
     /// Show or hide what friends are listening to, in the right panel.
     ToggleFriendsPanel,

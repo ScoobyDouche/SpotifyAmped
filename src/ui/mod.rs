@@ -99,7 +99,17 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         );
     }
     // Full screen lyrics cover the docked player, so they keep the bar.
-    let docked = app.one_window && app.lyrics_fullscreen.is_none();
+    let docked = app.docked();
+    // A dialog needs more room than the player has.
+    if app.dialog.is_some() && app.settings.fold == crate::settings::Fold::Library {
+        app.settings.fold = crate::settings::Fold::None;
+        app.settings_dirty = true;
+    }
+    if docked && app.settings.fold == crate::settings::Fold::Library {
+        winamp::column::alone(app, ui);
+        toasts(app, ctx, 16.0);
+        return;
+    }
     if docked {
         let library = topbar::least_width(ctx)
             + if app.settings.sidebar_visible {
@@ -120,7 +130,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         if app.show_queue_panel && !docked {
             queue::side_panel(app, ui);
         }
-        if app.show_lyrics_panel {
+        if app.lyrics_beside_page() {
             lyrics::side_panel(app, ui);
         }
         if app.show_friends_panel {
@@ -190,12 +200,15 @@ fn keep_room_for_panels(app: &App, ctx: &Context) {
     if crate::window::fixed_size() {
         return;
     }
+    if app.one_window && winamp::column::release(app, ctx) {
+        ctx.data_mut(|data| data.remove::<(f32, f32)>(Id::unique("main-min-width")));
+    }
     let panels = app.lyrics_fullscreen.is_none()
         && app.is_connected()
         && app.user.is_some()
         && app.soloist_view() == crate::app::SoloistView::App;
     // The docked player keeps room for its smallest size.
-    let column = if panels && app.one_window {
+    let column = if panels && app.docked() {
         crate::skin::layout::WINDOW_WIDTH as f32 / ctx.pixels_per_point()
     } else {
         0.0
@@ -203,7 +216,10 @@ fn keep_room_for_panels(app: &App, ctx: &Context) {
     let width = main_min_width(
         topbar::least_width(ctx) + column,
         panels && app.settings.sidebar_visible,
-        panels && (app.show_queue_panel || app.show_lyrics_panel || app.show_friends_panel),
+        panels
+            && ((app.show_queue_panel && !app.docked())
+                || app.lyrics_beside_page()
+                || app.show_friends_panel),
         ctx.input(|input| input.viewport().monitor_size.map(|size| size.x)),
     )
     .round();

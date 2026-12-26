@@ -266,7 +266,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let mut window_controls = super::window_controls_reservation(
         ui.ctx(),
         app.show_queue_panel || app.show_friends_panel,
-        app.show_lyrics_panel,
+        app.lyrics_beside_page(),
         width,
     );
     if !app.settings.sidebar_visible {
@@ -352,13 +352,18 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             let now = app.now_playing();
             // With the player docked, the bottom bar's buttons are up here.
             // The devices button then says where playback is.
-            let player_buttons = app.one_window && app.lyrics_fullscreen.is_none();
+            let player_buttons = app.docked();
+            let folds = app.one_window && app.lyrics_fullscreen.is_none();
             // The card under the library has the heart while it shows.
             let heart = player_buttons
                 && !app.settings.sidebar_visible
                 && now.as_ref().is_some_and(|now| !now.is_episode);
             let player_width = if player_buttons {
                 (if heart { 3.0 } else { 2.0 }) * (ICON_BUTTON_SIZE + ITEM_SPACING)
+            } else {
+                0.0
+            } + if folds {
+                ICON_BUTTON_SIZE + ITEM_SPACING
             } else {
                 0.0
             };
@@ -716,6 +721,26 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     .clicked()
                 {
                     app.actions.push(Action::ToggleFriendsPanel);
+                }
+                if folds {
+                    use crate::settings::Fold;
+                    let (tip, fold) = if player_buttons {
+                        (gettext(locale, "Hide the player"), Fold::Player)
+                    } else {
+                        (gettext(locale, "Show the player"), Fold::None)
+                    };
+                    if theme::icon_button(
+                        ui,
+                        Icon::PictureInPicture,
+                        ICON_BUTTON_ICON,
+                        palette.secondary,
+                        palette.text,
+                        &tip,
+                    )
+                    .clicked()
+                    {
+                        app.actions.push(Action::SetFold(fold));
+                    }
                 }
                 if player_buttons {
                     super::player_bar::lyrics_button(app, ui);

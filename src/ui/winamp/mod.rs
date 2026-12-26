@@ -19,7 +19,7 @@ use crate::app::{App, NowPlaying};
 use crate::i18n::{Locale, gettext, pgettext};
 use crate::model::{Action, Page};
 use crate::player::RepeatMode;
-use crate::settings::VisMode;
+use crate::settings::{Fold, VisMode};
 use crate::skin::generic;
 use crate::skin::layout::{self, Area};
 use crate::skin::{Mask, Sheet, Skin, Sprite, font, sprites};
@@ -794,19 +794,25 @@ fn shade_bar(
     vis_moving
 }
 
-/// What the logos do: go Home where the library is beside the player, and
-/// otherwise back to the big window that has it.
-fn logo_action(app: &App) -> Action {
-    if app.one_window {
-        Action::Open(Page::Home)
-    } else {
-        Action::ToggleWinampWindow
-    }
+/// What the logos do: fold the library away beside the docked player and
+/// bring it back, or go back to the big window that has it.
+fn logo_action(_: &App) -> Action {
+    Action::ToggleWinampWindow
 }
 
 fn logo_hint(app: &App) -> String {
-    if app.one_window {
-        gettext(app.locale, "Home").into_owned()
+    if app.settings.fold == Fold::Library {
+        super::keys::platform_shortcut(
+            &gettext(app.locale, "Show the library (Ctrl+M)"),
+            &gettext(app.locale, "Show the library (Cmd+Shift+M)"),
+        )
+        .to_owned()
+    } else if app.one_window {
+        super::keys::platform_shortcut(
+            &gettext(app.locale, "Hide the library (Ctrl+M)"),
+            &gettext(app.locale, "Hide the library (Cmd+Shift+M)"),
+        )
+        .to_owned()
     } else {
         big_window_hint(app)
     }
