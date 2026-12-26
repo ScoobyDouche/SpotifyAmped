@@ -1793,7 +1793,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 ),
             )
             .to_owned(),
-        ),
+        )
+        .when(!app.one_window),
         RowText::new(
             winamp_title.clone(),
             format!(
@@ -1815,11 +1816,13 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 ),
                 names_of(SkinKind::WindowsMediaPlayer)
             ),
-        ),
+        )
+        .when(!app.one_window),
         RowText::new(
             random_skin.clone(),
             gettext(locale, "Pick another skin each time the mini player opens."),
-        ),
+        )
+        .when(!app.one_window),
         RowText::new(
             gettext(locale, "Size"),
             gettext(locale, "Whole-number scaling keeps skin pixels sharp."),
@@ -2462,14 +2465,16 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 locale,
                 "Checks GitHub once a day. No personal data is sent.",
             ),
-        ),
+        )
+        .when(app.updates_offered()),
         RowText::new(
             update_automatically_label.clone(),
             gettext(
                 locale,
                 "Downloads new releases in the background and installs them the next time Spotifast starts.",
             ),
-        ),
+        )
+        .when(app.updates_offered()),
     ];
     if section_matches(&needle, &updates, &update_rows) {
         any_visible = true;
@@ -2550,8 +2555,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 } else {
                     &check_for_updates
                 };
-                if theme::soft_button(ui, &palette, Some(Icon::Refresh), check_label, false)
-                    .clicked()
+                if app.updates_offered()
+                    && theme::soft_button(ui, &palette, Some(Icon::Refresh), check_label, false)
+                        .clicked()
                     && !app.update_checking
                 {
                     app.actions.push(Action::CheckForUpdates);

@@ -125,7 +125,7 @@ fn mini_transport(app: &mut App, view: &mut View, now: Option<&NowPlaying>, heig
                 app.actions.push(Action::Seek(0));
             }
             "next" => app.actions.push(Action::Next),
-            "eject" => app.actions.push(Action::ToggleWinampWindow),
+            "eject" => app.actions.push(super::eject_action(app)),
             _ => {}
         }
     }

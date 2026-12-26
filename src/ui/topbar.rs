@@ -349,9 +349,19 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
 
             // The badges sit at the right end but grow with their text, so
             // measure them here, before the search field takes its share.
-            let remote_now = app
-                .now_playing()
-                .filter(|now| !now.local && !app.targets_own_soloist());
+            let now = app.now_playing();
+            // With the player docked, the bottom bar's buttons are up here.
+            // The devices button then says where playback is.
+            let player_buttons = app.one_window && app.lyrics_fullscreen.is_none();
+            let heart = player_buttons && now.as_ref().is_some_and(|now| !now.is_episode);
+            let player_width = if player_buttons {
+                (if heart { 3.0 } else { 2.0 }) * (ICON_BUTTON_SIZE + ITEM_SPACING)
+            } else {
+                0.0
+            };
+            let remote_now = now
+                .clone()
+                .filter(|now| !player_buttons && !now.local && !app.targets_own_soloist());
             let device_icon = remote_now
                 .as_ref()
                 .and_then(|now| now.device_kind.as_deref())
@@ -402,6 +412,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     0.0
                 }
                 + offline_width
+                + player_width
                 + if busy {
                     SPINNER_SIZE + ITEM_SPACING
                 } else {
@@ -413,7 +424,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             // buttons, and any window buttons. The panels beside the page
             // keep room for it (`least_width`).
             let lead = width - ui.available_width() + window_controls.topbar_width;
-            ui.ctx().data_mut(|data| data.insert_temp(lead_id(), lead));
+            ui.ctx()
+                .data_mut(|data| data.insert_temp(lead_id(), lead + player_width));
             let button = ICON_BUTTON_SIZE + ITEM_SPACING;
             let widths = YIELDING.map(|control| match control {
                 Yielding::Settings | Yielding::Friends => button,
@@ -701,6 +713,13 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     .clicked()
                 {
                     app.actions.push(Action::ToggleFriendsPanel);
+                }
+                if player_buttons {
+                    super::player_bar::lyrics_button(app, ui);
+                    super::player_bar::devices_button(app, ui, now.as_ref());
+                    if let Some(now) = now.as_ref().filter(|_| heart) {
+                        super::player_bar::like_button(app, ui, now, ICON_BUTTON_ICON);
+                    }
                 }
                 // A quiet spinner once the app has been at something in the
                 // background for a while, long enough that fast requests

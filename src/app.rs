@@ -2105,9 +2105,9 @@ impl App {
             // Re-assert the on-top level over the
             // first frames, once the window is mapped, because the level set
             // at creation does not stick on X11.
-            if self.settings.winamp_on_top && self.window_level_supported {
-                self.winamp_level_reassert = 3;
-            }
+        }
+        if self.wears_skin() && self.settings.winamp_on_top && self.window_level_supported {
+            self.winamp_level_reassert = 3;
         }
     }
 
@@ -5490,8 +5490,7 @@ impl App {
     /// Pushes the Winamp window's always-on-top level to the live window.
     fn push_winamp_level(&self, ctx: &egui::Context) {
         if self.window_level_supported
-            && let Some(level) =
-                winamp_on_top_level(self.settings.winamp_window, self.settings.winamp_on_top)
+            && let Some(level) = winamp_on_top_level(self.wears_skin(), self.settings.winamp_on_top)
         {
             ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(level));
         }
@@ -5570,15 +5569,7 @@ impl App {
         }
         self.maybe_show_slow_banner(jiff::Timestamp::now());
 
-        // Not on a metered connection or without internet: the check waits
-        // for a connection that will do, and checking by hand still works.
-        if self.settings.check_for_updates
-            && !self.offline
-            && !self.downloads_wait()
-            && self
-                .last_update_check
-                .is_none_or(|at| at.elapsed() >= crate::updates::CHECK_INTERVAL)
-        {
+        if self.update_check_due() {
             self.check_for_updates(false);
         }
         // The step stays held while automatic updates are off, so turning
@@ -16791,6 +16782,12 @@ impl App {
                 self.settings.sidebar_visible = !self.settings.sidebar_visible;
                 self.settings_dirty = true;
             }
+            // The docked playlist is the queue. Full screen lyrics cover it
+            // and keep their own queue column.
+            Action::ToggleQueuePanel if self.one_window && self.lyrics_fullscreen.is_none() => {
+                self.show_queue_panel = false;
+                self.apply(Action::ToggleWinampPlaylist, ctx);
+            }
             Action::ToggleQueuePanel => {
                 self.show_queue_panel = !self.show_queue_panel;
                 if self.show_queue_panel {
@@ -17265,6 +17262,8 @@ impl App {
                     runtime.input(view, input, modifiers, std::time::Instant::now());
                 }
             }
+            // There is no other window to switch to.
+            Action::ToggleWinampWindow if self.one_window => {}
             Action::ToggleWinampWindow => {
                 // One window at a time: this one closes and the loop in
                 // `main` opens the other kind where each was last.
@@ -17660,8 +17659,28 @@ impl App {
         }
     }
 
+    /// Whether to look for a new release now, without being asked.
+    /// Not on a metered connection or without internet: the check waits for
+    /// a connection that will do, and checking by hand still works.
+    fn update_check_due(&self) -> bool {
+        self.updates_offered()
+            && self.settings.check_for_updates
+            && !self.offline
+            && !self.downloads_wait()
+            && self
+                .last_update_check
+                .is_none_or(|at| at.elapsed() >= crate::updates::CHECK_INTERVAL)
+    }
+
+    /// Whether releases of the stock Spotifast are any use here. The
+    /// one-window build is not one of them: installing one would replace it.
+    pub fn updates_offered(&self) -> bool {
+        !self.one_window
+    }
+
     fn check_for_updates(&mut self, manual: bool) {
-        if self.update_checking
+        if !self.updates_offered()
+            || self.update_checking
             || (self.offline && self.update_source.is_github())
             || !matches!(
                 self.update_download,
@@ -18249,7 +18268,8 @@ impl App {
             deadlines.push(self.last_eviction + EVICT_EVERY);
         }
         // A check or a download on its way wakes the app when it answers.
-        if self.settings.check_for_updates
+        if self.updates_offered()
+            && self.settings.check_for_updates
             && !self.offline
             && !self.downloads_wait()
             && !self.update_checking
@@ -25352,6 +25372,51 @@ mod tests {
         app.settings.eq_on = false;
         app.apply(Action::SetEqPreamp(3.0), &ctx);
         assert!(app.settings.eq_on);
+        app.backend.shutdown();
+    }
+
+    /// Everything is in the one window already, so what used to switch to the
+    /// other one changes nothing, wherever it is still asked for.
+    #[test]
+    fn the_mini_player_switch_does_nothing_in_one_window() {
+        let ctx = egui::Context::default();
+        let mut app = test_app("one-window-switch");
+        app.one_window = true;
+        app.apply(Action::ToggleWinampWindow, &ctx);
+        assert!(!app.settings.winamp_window);
+        assert!(!app.switch_intent);
+        app.backend.shutdown();
+    }
+
+    /// The docked playlist is the queue: there is no second panel for it.
+    #[test]
+    fn the_queue_shortcut_toggles_the_docked_playlist() {
+        let ctx = egui::Context::default();
+        let mut app = test_app("one-window-queue");
+        app.one_window = true;
+        app.settings.playlist_open = false;
+        app.apply(Action::ToggleQueuePanel, &ctx);
+        assert!(app.settings.playlist_open);
+        assert!(!app.show_queue_panel);
+        app.apply(Action::ToggleQueuePanel, &ctx);
+        assert!(!app.settings.playlist_open);
+        assert!(!app.show_queue_panel);
+        app.backend.shutdown();
+    }
+
+    /// An update would put the stock Spotifast in this build's place.
+    #[test]
+    fn our_build_never_looks_for_updates() {
+        let ctx = egui::Context::default();
+        let mut app = test_app("one-window-updates");
+        app.one_window = true;
+        app.settings.check_for_updates = true;
+        app.last_update_check = None;
+        assert!(!app.update_check_due());
+        app.apply(Action::CheckForUpdates, &ctx);
+        assert!(!app.update_checking);
+        app.one_window = false;
+        assert!(app.update_check_due(), "stock behaviour is unchanged");
         app.backend.shutdown();
     }
 

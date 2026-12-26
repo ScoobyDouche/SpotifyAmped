@@ -382,14 +382,21 @@ pub fn popup(app: &mut App, ctx: &egui::Context) {
         .data(|data| data.get_temp::<Rect>(egui::Id::unique(BUTTON_RECT_ID)))
         .unwrap_or_else(|| Rect::from_min_size(pos2(400.0, 400.0), vec2(0.0, 0.0)));
     let width = 320.0;
-    let position = pos2(
-        (button.right() - width).max(8.0),
-        (button.top() - 12.0).max(8.0),
-    );
+    // Up from the bottom bar's button, or down from the top bar's.
+    let below = button.center().y < ctx.content_rect().center().y;
+    let left = (button.right() - width).max(8.0);
+    let (position, pivot) = if below {
+        (pos2(left, button.bottom() + 12.0), egui::Align2::LEFT_TOP)
+    } else {
+        (
+            pos2(left, (button.top() - 12.0).max(8.0)),
+            egui::Align2::LEFT_BOTTOM,
+        )
+    };
     let area = egui::Area::new(egui::Id::unique("devices-popup"))
         .order(egui::Order::Foreground)
         .fixed_pos(position)
-        .pivot(egui::Align2::LEFT_BOTTOM)
+        .pivot(pivot)
         .show(ctx, |ui| {
             super::widgets::menu_frame(&palette).show(ui, |ui| {
                 ui.set_width(width);

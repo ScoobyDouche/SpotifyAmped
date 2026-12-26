@@ -116,7 +116,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         if app.settings.sidebar_visible {
             sidebar::show(app, ui);
         }
-        if app.show_queue_panel {
+        if app.show_queue_panel && !docked {
             queue::side_panel(app, ui);
         }
         if app.show_lyrics_panel {
@@ -283,6 +283,11 @@ pub(crate) fn panel_width_chosen(ui: &egui::Ui, id: &str, fit: &PanelFit) -> boo
 #[cfg(test)]
 pub(crate) fn root_panel_id(id: &str) -> Id {
     egui::ViewportId::ROOT.root_ui_id().with(id)
+}
+
+#[cfg(test)]
+pub(crate) fn devices_button_id() -> &'static str {
+    devices::BUTTON_RECT_ID
 }
 
 /// Keeps the most recent loading preview of each metadata type available to

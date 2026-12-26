@@ -598,13 +598,10 @@ fn full_window(
     shuffle_repeat(app, view, now);
     if view
         .interact(layout::ABOUT, "about", Sense::click())
-        .on_hover_text(super::keys::platform_shortcut(
-            &gettext(app.locale, "Back to the big window (Ctrl+M)"),
-            &gettext(app.locale, "Back to the big window (Cmd+Shift+M)"),
-        ))
+        .on_hover_text(logo_hint(app))
         .clicked()
     {
-        app.actions.push(Action::ToggleWinampWindow);
+        app.actions.push(logo_action(app));
     }
 
     vis_moving
@@ -644,11 +641,6 @@ fn shade_bar(
     menu(egui::Popup::context_menu(&title), view.skin, unit, |ui| {
         options_menu(app, ui, unit);
     });
-    let big_window = if cfg!(target_os = "macos") {
-        gettext(app.locale, "Back to the big window (Cmd+Shift+M)")
-    } else {
-        gettext(app.locale, "Back to the big window (Ctrl+M)")
-    };
     if view
         .button(
             layout::OPTIONS_BUTTON,
@@ -656,10 +648,10 @@ fn shade_bar(
             sprites::OPTIONS_BUTTON_PRESSED,
             "logo",
         )
-        .on_hover_text(big_window.as_ref())
+        .on_hover_text(logo_hint(app))
         .clicked()
     {
-        app.actions.push(Action::ToggleWinampWindow);
+        app.actions.push(logo_action(app));
     }
     if view
         .button(
@@ -691,10 +683,10 @@ fn shade_bar(
             sprites::CLOSE_BUTTON_PRESSED,
             "close",
         )
-        .on_hover_text(big_window.as_ref())
+        .on_hover_text(close_hint(app))
         .clicked()
     {
-        app.actions.push(Action::ToggleWinampWindow);
+        app.actions.push(close_action(app));
     }
 
     // The time, in the small font; a click counts down instead.
@@ -755,7 +747,7 @@ fn shade_bar(
                 app.actions.push(Action::Seek(0));
             }
             "next" => app.actions.push(Action::Next),
-            "eject" => app.actions.push(Action::ToggleWinampWindow),
+            "eject" => app.actions.push(eject_action(app)),
             _ => {}
         }
     }
@@ -793,6 +785,59 @@ fn shade_bar(
     vis_moving
 }
 
+/// What the logos do: go Home where the library is beside the player, and
+/// otherwise back to the big window that has it.
+fn logo_action(app: &App) -> Action {
+    if app.one_window {
+        Action::Open(Page::Home)
+    } else {
+        Action::ToggleWinampWindow
+    }
+}
+
+fn logo_hint(app: &App) -> String {
+    if app.one_window {
+        gettext(app.locale, "Home").into_owned()
+    } else {
+        big_window_hint(app)
+    }
+}
+
+/// The X closes the one window as its own button does. The mini player's
+/// leads back to the big window.
+fn close_action(app: &App) -> Action {
+    if app.one_window {
+        Action::CloseWindow
+    } else {
+        Action::ToggleWinampWindow
+    }
+}
+
+fn close_hint(app: &App) -> String {
+    if app.one_window {
+        gettext(app.locale, "Close").into_owned()
+    } else {
+        big_window_hint(app)
+    }
+}
+
+fn big_window_hint(app: &App) -> String {
+    super::keys::platform_shortcut(
+        &gettext(app.locale, "Back to the big window (Ctrl+M)"),
+        &gettext(app.locale, "Back to the big window (Cmd+Shift+M)"),
+    )
+    .to_owned()
+}
+
+/// Eject opened files in Winamp: here it looks for something to play.
+fn eject_action(app: &App) -> Action {
+    if app.one_window {
+        Action::FocusSearch
+    } else {
+        Action::ToggleWinampWindow
+    }
+}
+
 fn title_bar(app: &mut App, view: &mut View, ctx: &egui::Context, focused: bool) {
     let bar = if focused {
         sprites::TITLE_BAR_ACTIVE
@@ -814,11 +859,6 @@ fn title_bar(app: &mut App, view: &mut View, ctx: &egui::Context, focused: bool)
     // The logo and the close button lead back to the big window: the mini
     // player is a way of looking at the same app, not a second one to
     // close. Quitting is in the menu and through the platform shortcut.
-    let big_window = if cfg!(target_os = "macos") {
-        gettext(app.locale, "Back to the big window (Cmd+Shift+M)")
-    } else {
-        gettext(app.locale, "Back to the big window (Ctrl+M)")
-    };
     if view
         .button(
             layout::OPTIONS_BUTTON,
@@ -826,10 +866,10 @@ fn title_bar(app: &mut App, view: &mut View, ctx: &egui::Context, focused: bool)
             sprites::OPTIONS_BUTTON_PRESSED,
             "logo",
         )
-        .on_hover_text(big_window.as_ref())
+        .on_hover_text(logo_hint(app))
         .clicked()
     {
-        app.actions.push(Action::ToggleWinampWindow);
+        app.actions.push(logo_action(app));
     }
     if view
         .button(
@@ -861,10 +901,10 @@ fn title_bar(app: &mut App, view: &mut View, ctx: &egui::Context, focused: bool)
             sprites::CLOSE_BUTTON_PRESSED,
             "close",
         )
-        .on_hover_text(big_window.as_ref())
+        .on_hover_text(close_hint(app))
         .clicked()
     {
-        app.actions.push(Action::ToggleWinampWindow);
+        app.actions.push(close_action(app));
     }
 }
 
@@ -920,7 +960,7 @@ fn options_menu(app: &mut App, ui: &mut Ui, unit: f32) {
         app.actions.push(Action::Open(Page::Settings));
         app.actions.push(Action::ToggleWinampWindow);
     }
-    if ui.button(gettext(locale, "Big window").as_ref()).clicked() {
+    if !app.one_window && ui.button(gettext(locale, "Big window").as_ref()).clicked() {
         app.actions.push(Action::ToggleWinampWindow);
     }
     if ui.button(gettext(locale, "Quit").as_ref()).clicked() {
@@ -1729,10 +1769,14 @@ fn transport(app: &mut App, view: &mut View, now: Option<&NowPlaying>) {
             sprites::EJECT_PRESSED,
             "eject",
         )
-        .on_hover_text(gettext(app.locale, "Open the big window").as_ref())
+        .on_hover_text(if app.one_window {
+            gettext(app.locale, "Search")
+        } else {
+            gettext(app.locale, "Open the big window")
+        })
         .clicked()
     {
-        app.actions.push(Action::ToggleWinampWindow);
+        app.actions.push(eject_action(app));
     }
 }
 

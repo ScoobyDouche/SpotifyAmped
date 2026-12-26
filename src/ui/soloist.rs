@@ -139,13 +139,17 @@ pub fn onboarding(app: &mut App, ui: &mut egui::Ui) {
                             ui.add_space(6.0);
                         }
                         // A bad build's card offers the built-in player itself.
-                        let offered =
-                            matches!(app.soloist_status, Status::Failed(Failure::BadBuild))
-                                && app.soloist_retry_at.is_none();
+                        let offered = !app.one_window
+                            && matches!(app.soloist_status, Status::Failed(Failure::BadBuild))
+                            && app.soloist_retry_at.is_none();
                         if !offered
                             && theme::link(
                                 ui,
-                                gettext(locale, "Use the built-in player"),
+                                if app.one_window {
+                                    gettext(locale, "Skip Soloist (songs may not play)")
+                                } else {
+                                    gettext(locale, "Use the built-in player")
+                                },
                                 theme::regular(13.0),
                                 palette.secondary,
                             )
@@ -702,7 +706,7 @@ fn failed(app: &mut App, ui: &mut egui::Ui, failure: &Failure) {
     ui.add_space(24.0);
     // Only Spotify's next build helps a bad one, so the built-in player
     // comes first, and trying again looks for that build.
-    if *failure == Failure::BadBuild {
+    if *failure == Failure::BadBuild && !app.one_window {
         if super::login::big_button(ui, app, &gettext(locale, "Use the built-in player")) {
             app.actions.push(Action::UseBuiltInPlayer);
         }
@@ -752,7 +756,7 @@ pub fn banner(app: &mut App, ui: &mut egui::Ui) {
         locale,
         "Keep browsing. A song you choose now starts when it's back.",
     );
-    let (title, text, busy, buttons): (_, Cow<'static, str>, _, _) = match &app.soloist_status {
+    let (title, text, busy, mut buttons): (_, Cow<'static, str>, _, _) = match &app.soloist_status {
         Status::Failed(failure) if app.soloist_retry_at.is_some() => {
             let text = format!("{} {browsing}", failure.message(locale));
             (reconnecting, text.into(), true, vec![])
@@ -814,6 +818,10 @@ pub fn banner(app: &mut App, ui: &mut egui::Ui) {
         ),
         _ => (reconnecting, browsing, true, vec![]),
     };
+    // Spotify refuses it on the accounts the one-window build is for.
+    if app.one_window {
+        buttons.retain(|(_, action)| !matches!(action, Action::UseBuiltInPlayer));
+    }
     super::banner(app, ui, &title, &text, busy, buttons, None);
 }
 

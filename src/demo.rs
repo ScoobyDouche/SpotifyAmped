@@ -9036,6 +9036,133 @@ mod tests {
         output
     }
 
+    /// Clicks at a point of the docked layout and draws the next frame.
+    fn docked_click(ctx: &egui::Context, app: &mut App, size: egui::Vec2, at: egui::Pos2) {
+        app.one_window = true;
+        for pressed in [true, false] {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                events: vec![
+                    egui::Event::PointerMoved(at),
+                    egui::Event::PointerButton {
+                        pos: at,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ],
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| app.frame_ui(ui));
+            output.textures_delta.clear();
+        }
+    }
+
+    /// The player's own buttons keep the one window: its logo goes Home and
+    /// Eject, which opened files, looks for music.
+    #[test]
+    fn the_docked_players_buttons_stay_in_the_window() {
+        use crate::skin::layout;
+        let size = egui::vec2(1400.0, 900.0);
+        let (ctx, mut app) = accessible_app("docked-buttons");
+        app.open(Page::Settings);
+        for _ in 0..3 {
+            docked_frame(&ctx, &mut app, size);
+        }
+        let unit = app.winamp.docked.expect("it is docked").unit;
+        let at = |area: layout::Area| {
+            egui::pos2(
+                (area.x as f32 + area.width as f32 / 2.0) * unit,
+                (area.y as f32 + area.height as f32 / 2.0) * unit,
+            )
+        };
+        docked_click(&ctx, &mut app, size, at(layout::OPTIONS_BUTTON));
+        assert_eq!(app.page(), &Page::Home);
+        docked_click(&ctx, &mut app, size, at(layout::EJECT));
+        assert_eq!(app.page(), &Page::Search);
+        assert!(!app.switch_intent);
+        app.backend.shutdown();
+    }
+
+    /// Spotify refuses the built-in player on the accounts this build is for,
+    /// so nothing recommends it. Setup keeps a way out that says what it costs.
+    #[cfg(feature = "demo")]
+    #[test]
+    fn one_window_does_not_recommend_the_builtin_player() {
+        if !crate::soloist::install::supported() {
+            return;
+        }
+        let size = egui::vec2(1400.0, 900.0);
+        for (surface, way_out) in [
+            ("soloist-onboarding,soloist-pairing", true),
+            ("soloist-settled,soloist-error", false),
+        ] {
+            let (ctx, mut app) = accessible_app("one-window-builtin");
+            apply_flags(&mut app, None, Some(surface));
+            for _ in 0..3 {
+                docked_frame(&ctx, &mut app, size);
+            }
+            let tree = docked_frame(&ctx, &mut app, size)
+                .platform_output
+                .accesskit_update
+                .expect("accessibility is on");
+            let has = |label: &str| {
+                tree.nodes
+                    .iter()
+                    .any(|(_, node)| node.label() == Some(label))
+            };
+            assert!(!has("Use the built-in player"), "{surface}");
+            assert_eq!(
+                has("Skip Soloist (songs may not play)"),
+                way_out,
+                "{surface}"
+            );
+            assert!(way_out || has("Try again"), "{surface}");
+            app.backend.shutdown();
+        }
+    }
+
+    /// The bottom bar's like, device and lyrics buttons are beside the search
+    /// field now, and the device picker opens under its button.
+    #[test]
+    fn the_device_picker_opens_under_its_button() {
+        use egui::accesskit::Role;
+        let size = egui::vec2(1400.0, 900.0);
+        let (ctx, mut app) = accessible_app("docked-devices");
+        app.show_devices = false;
+        for _ in 0..3 {
+            docked_frame(&ctx, &mut app, size);
+        }
+        let tree = docked_frame(&ctx, &mut app, size)
+            .platform_output
+            .accesskit_update
+            .expect("accessibility is on");
+        accessible_node(&tree, "Lyrics", Role::Button);
+        accessible_node(&tree, "Connect to a device", Role::Button);
+        assert!(
+            tree.nodes.iter().any(|(_, node)| matches!(
+                node.label(),
+                Some("Add to playlist" | "Save to Liked Songs")
+            )),
+            "the heart is there"
+        );
+        let button: egui::Rect = ctx
+            .data(|data| data.get_temp(egui::Id::unique(crate::ui::devices_button_id())))
+            .expect("the button says where it is");
+        assert!(button.bottom() < 60.0, "it is in the top bar: {button:?}");
+        docked_click(&ctx, &mut app, size, button.center());
+        for _ in 0..2 {
+            docked_frame(&ctx, &mut app, size);
+        }
+        assert!(app.show_devices);
+        let popup = ctx
+            .memory(|memory| memory.area_rect(egui::Id::unique("devices-popup")))
+            .expect("the picker is open");
+        assert!(popup.top() >= button.bottom(), "{popup:?} under {button:?}");
+        assert!(popup.right() <= size.x && popup.bottom() <= size.y);
+        app.backend.shutdown();
+    }
+
     #[test]
     fn the_docked_player_sits_beside_the_library() {
         for (width, height) in [(1280.0, 800.0), (760.0, 520.0)] {

@@ -496,11 +496,8 @@ pub(crate) fn run() -> eframe::Result<()> {
         );
         let relaunch =
             relaunch_arguments(cli.link.as_deref(), cli.device_name.as_deref(), cli.verbose);
-        if spotifast::updates::install_kept(
-            settings.update_automatically,
-            Some(&newest_run),
-            relaunch,
-        ) {
+        // Never on its own: a release would replace the one-window build.
+        if spotifast::updates::install_kept(false, Some(&newest_run), relaunch) {
             drop(instance);
             return Ok(());
         }
