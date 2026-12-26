@@ -45,6 +45,10 @@ pub enum SkinError {
 /// card can hold as a texture, so a crafted skin cannot ask for more.
 pub const MAX_BITMAP_SIDE: u32 = 8192;
 
+/// The most a skin's files may unpack to together. Skins can come straight
+/// from the internet, and a small archive can hold a great deal of nothing.
+const MAX_UNPACKED: usize = 128 << 20;
+
 /// A decoded bitmap: RGBA, rows top to bottom.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Bitmap {
@@ -147,6 +151,7 @@ impl Skin {
             .collect();
         let media_player = is_media_player_skin(names.iter().map(String::as_str));
         let mut files = Files::new();
+        let mut room = MAX_UNPACKED;
         for entry in archive.entries() {
             if entry.is_dir() {
                 continue;
@@ -159,6 +164,11 @@ impl Skin {
             }) {
                 continue;
             }
+            // Reading stops at the size an entry claims, so the claims bound
+            // the whole.
+            room = room
+                .checked_sub(entry.size())
+                .ok_or_else(|| SkinError::Archive(zip::ZipError::TooLarge(file_name.clone())))?;
             match archive.read(entry) {
                 Ok(bytes) => {
                     files.insert(file_name, bytes);
@@ -504,6 +514,22 @@ mod tests {
         let mut bytes = std::io::Cursor::new(Vec::new());
         image.write_to(&mut bytes, image::ImageFormat::Bmp).unwrap();
         bytes.into_inner()
+    }
+
+    /// Every entry within its own limit, and too much between them.
+    #[test]
+    fn an_archive_that_unpacks_to_too_much_is_refused() {
+        let blank = vec![0u8; 45 << 20];
+        let archive = zip::write(&[
+            ("main.bmp", &blank, true),
+            ("cbuttons.bmp", &blank, true),
+            ("titlebar.bmp", &blank, true),
+        ]);
+        assert!(archive.len() < 1 << 20, "small to download");
+        assert!(matches!(
+            Skin::from_archive("bomb", &archive),
+            Err(SkinError::Archive(zip::ZipError::TooLarge(_)))
+        ));
     }
 
     #[test]

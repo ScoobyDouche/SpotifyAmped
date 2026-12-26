@@ -80,6 +80,11 @@ impl Entry {
         self.name.rsplit(['/', '\\']).next().unwrap_or("")
     }
 
+    /// What the entry says it inflates to; reading it never gives more.
+    pub fn size(&self) -> usize {
+        self.size
+    }
+
     pub fn is_dir(&self) -> bool {
         self.name.ends_with('/') || self.name.ends_with('\\')
     }
