@@ -163,6 +163,8 @@ pub struct WinampState {
     pub analyser: Analyser,
     /// The equalizer as the player's thread reads it.
     pub eq: crate::eq::SharedEq,
+    /// How the docked player was last sized, in the one-window layout.
+    pub docked: Option<crate::ui::winamp::column::Column>,
     /// The playlist window: its first visible row, the row clicked, the
     /// wheel's leftover, and the corner drag's leftover.
     pub playlist_scroll: usize,
@@ -312,6 +314,7 @@ impl WinampState {
             tap,
             analyser: Analyser::default(),
             eq,
+            docked: None,
             playlist_scroll: 0,
             playlist_selection: std::collections::HashSet::new(),
             playlist_wheel: 0.0,

@@ -1124,6 +1124,10 @@ pub struct App {
     milkdrop_backdrop: bool,
     /// Full screen lyrics came from the mini player and go back to it.
     skin_return: bool,
+    /// The player, the library and search share one window, all in the worn
+    /// Winamp skin. The program turns it on; without it the app is the main
+    /// window and the mini player, one at a time.
+    pub one_window: bool,
     /// The main window is on its way, and full screen with it.
     lyrics_after_switch: bool,
     /// The next switch to the mini player goes back to the same skin.
@@ -1913,6 +1917,7 @@ impl App {
             milkdrop_pane: None,
             milkdrop_backdrop,
             skin_return: false,
+            one_window: false,
             lyrics_after_switch: false,
             keep_skin: false,
             immersive: None,
@@ -5370,7 +5375,7 @@ impl App {
         }
         if matches!(self.page(), Page::Queue)
             || self.show_queue_panel
-            || (self.settings.winamp_window && self.settings.playlist_open)
+            || self.winamp_playlist_shown()
         {
             self.refresh_queue(true);
         }
@@ -5662,7 +5667,7 @@ impl App {
             {
                 self.refresh_devices();
             }
-            let playlist_open = self.settings.winamp_window && self.settings.playlist_open;
+            let playlist_open = self.winamp_playlist_shown();
             if (self.show_queue_panel || matches!(self.page(), Page::Queue) || playlist_open)
                 && !self.queue.is_loading()
                 && self
@@ -5779,12 +5784,20 @@ impl App {
         }
     }
 
+    /// Whether a skin is on screen: in the mini player, or docked.
+    fn wears_skin(&self) -> bool {
+        self.one_window || self.settings.winamp_window
+    }
+
+    /// Whether the skin's playlist is on screen, showing the queue.
+    fn winamp_playlist_shown(&self) -> bool {
+        self.wears_skin() && self.settings.playlist_open
+    }
+
     /// Loads and applies the skin selected in settings.
     /// On failure, restores the active skin setting to avoid repeated retries.
     fn sync_skin(&mut self, ctx: &egui::Context) {
-        if self.settings.winamp_window
-            && !self.winamp.is_loading()
-            && self.winamp.worn != self.settings.skin
+        if self.wears_skin() && !self.winamp.is_loading() && self.winamp.worn != self.settings.skin
         {
             match self.settings.skin.clone() {
                 None => self.winamp.wear(None, crate::skin::Skin::builtin()),
@@ -5792,7 +5805,7 @@ impl App {
             }
         }
         // The skin on screen was rewritten on disk: read it again.
-        if self.settings.winamp_window && !self.winamp.is_loading() {
+        if self.wears_skin() && !self.winamp.is_loading() {
             let folder = self.dirs.skins_dir();
             if self.winamp.worn_rewritten(&folder, ctx)
                 && let Some(name) = self.winamp.worn.clone()
@@ -6424,6 +6437,23 @@ impl App {
     /// Applies a loaded skin. Installed files become the selected skin.
     fn skin_loaded(&mut self, loaded: crate::winamp::Loaded, ctx: &egui::Context) {
         match loaded.result {
+            // Only Winamp's skins have the pieces the one window is made of.
+            // The name is kept as worn, so it is not loaded again each frame.
+            Ok(skin) if self.one_window && skin.wmp.is_some() => {
+                if loaded.installed {
+                    self.winamp.list_choices(&self.dirs.skins_dir(), ctx);
+                } else {
+                    self.winamp
+                        .wear(Some(loaded.name.clone()), crate::skin::Skin::builtin());
+                }
+                // The app's own default is such a skin; nobody chose it.
+                if crate::skin::Skin::shipped(&loaded.name).is_none() {
+                    self.toast(gettext(
+                        self.locale,
+                        "Windows Media Player skins don't work in this layout.",
+                    ));
+                }
+            }
             Ok(skin) => {
                 self.winamp.set_skin_preferences(loaded.preferences);
                 self.winamp
@@ -25322,6 +25352,43 @@ mod tests {
         app.settings.eq_on = false;
         app.apply(Action::SetEqPreamp(3.0), &ctx);
         assert!(app.settings.eq_on);
+        app.backend.shutdown();
+    }
+
+    /// The one-window layout has no place for a Windows Media Player skin:
+    /// the built-in Winamp skin stands in, and the choice is kept for the
+    /// Spotifast that can wear it.
+    #[test]
+    fn a_media_player_skin_falls_back_to_the_classic_one() {
+        let ctx = egui::Context::default();
+        let mut app = test_app("one-window-wmp");
+        app.one_window = true;
+        app.settings.skin = Some("Other.wmz".into());
+        let loaded = |installed| crate::winamp::Loaded {
+            name: "Other.wmz".into(),
+            result: crate::skin::Skin::wide(),
+            installed,
+            preferences: Default::default(),
+        };
+        app.skin_loaded(loaded(false), &ctx);
+        assert!(app.winamp.skin.wmp.is_none());
+        assert_eq!(app.winamp.worn.as_deref(), Some("Other.wmz"));
+        assert_eq!(app.settings.skin.as_deref(), Some("Other.wmz"));
+        let told = |app: &App| {
+            app.toasts.iter().any(|toast| {
+                toast.message == "Windows Media Player skins don't work in this layout."
+            })
+        };
+        assert!(told(&app));
+        // One dropped on the window leaves the worn skin alone.
+        app.toasts.clear();
+        app.settings.skin = Some("Mine.wsz".into());
+        app.winamp
+            .wear(Some("Mine.wsz".into()), crate::skin::Skin::builtin());
+        app.skin_loaded(loaded(true), &ctx);
+        assert_eq!(app.settings.skin.as_deref(), Some("Mine.wsz"));
+        assert_eq!(app.winamp.worn.as_deref(), Some("Mine.wsz"));
+        assert!(told(&app));
         app.backend.shutdown();
     }
 

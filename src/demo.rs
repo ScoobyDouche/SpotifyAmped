@@ -9024,6 +9024,51 @@ mod tests {
         output.textures_delta.clear();
     }
 
+    /// One frame at a size, with the one-window layout on.
+    fn docked_frame(ctx: &egui::Context, app: &mut App, size: egui::Vec2) -> egui::FullOutput {
+        app.one_window = true;
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| app.frame_ui(ui));
+        output.textures_delta.clear();
+        output
+    }
+
+    #[test]
+    fn the_docked_player_sits_beside_the_library() {
+        for (width, height) in [(1280.0, 800.0), (760.0, 520.0)] {
+            let (ctx, mut app) = accessible_app("docked-player");
+            app.settings.eq_open = true;
+            app.settings.playlist_open = true;
+            for _ in 0..3 {
+                docked_frame(&ctx, &mut app, egui::vec2(width, height));
+            }
+            let area = |id: &str| {
+                let id = crate::ui::root_panel_id(id);
+                egui::containers::panel::PanelState::load(&ctx, id)
+                    .unwrap_or_else(|| panic!("{id:?} is not drawn at {width}x{height}"))
+                    .outer_rect
+            };
+            let column = area("winamp-column");
+            let sidebar = area("sidebar");
+            assert_eq!(column.left(), 0.0);
+            assert!((column.right() - sidebar.left()).abs() < 0.5);
+            assert!(sidebar.right() < width);
+            assert!(column.bottom() <= height + 0.5);
+            assert!(
+                egui::containers::panel::PanelState::load(
+                    &ctx,
+                    crate::ui::root_panel_id("player-bar")
+                )
+                .is_none(),
+                "the bottom bar is gone"
+            );
+            app.backend.shutdown();
+        }
+    }
+
     /// The rolled-up player keeps the real analyser, its repaint cadence,
     /// and its local-audio-only behaviour inside the skin's tiny display.
     #[cfg(feature = "demo")]

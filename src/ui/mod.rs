@@ -97,7 +97,19 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             ),
         );
     }
-    player_bar::show(app, ui);
+    // Full screen lyrics cover the docked player, so they keep the bar.
+    let docked = app.one_window && app.lyrics_fullscreen.is_none();
+    if docked {
+        let library = topbar::least_width(ctx)
+            + if app.settings.sidebar_visible {
+                SIDEBAR_MIN_WIDTH
+            } else {
+                0.0
+            };
+        winamp::column::show(app, ui, library);
+    } else {
+        player_bar::show(app, ui);
+    }
     if app.lyrics_fullscreen.is_some() {
         lyrics::fullscreen(app, ui);
     } else {
@@ -121,7 +133,12 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     modals(app, ctx);
     update::show(app, ctx);
     widgets::drag_ghost(ctx, &app.palette, app.locale);
-    toasts(app, ctx, theme::PLAYER_BAR_HEIGHT + 16.0);
+    let bar = if docked {
+        0.0
+    } else {
+        theme::PLAYER_BAR_HEIGHT
+    };
+    toasts(app, ctx, bar + 16.0);
     caption_buttons(ui, &app.palette, app.locale);
     fastframe_titlebar::resize(ui);
 }
@@ -176,8 +193,14 @@ fn keep_room_for_panels(app: &App, ctx: &Context) {
         && app.is_connected()
         && app.user.is_some()
         && app.soloist_view() == crate::app::SoloistView::App;
+    // The docked player keeps room for its smallest size.
+    let column = if panels && app.one_window {
+        crate::skin::layout::WINDOW_WIDTH as f32 / ctx.pixels_per_point()
+    } else {
+        0.0
+    };
     let width = main_min_width(
-        topbar::least_width(ctx),
+        topbar::least_width(ctx) + column,
         panels && app.settings.sidebar_visible,
         panels && (app.show_queue_panel || app.show_lyrics_panel || app.show_friends_panel),
         ctx.input(|input| input.viewport().monitor_size.map(|size| size.x)),

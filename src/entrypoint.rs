@@ -543,6 +543,8 @@ pub(crate) fn run() -> eframe::Result<()> {
     }
     #[cfg(windows)]
     let desktop_surfaces = options.media_controls;
+    // One window: a mini player left open by a Spotifast that has one.
+    settings.winamp_window = false;
     // Out of the Dock before AppKit finishes launching, so a packaged app
     // that Settings keeps out of it starts in the menu bar only (#837).
     // Each window applies the setting again.
@@ -552,6 +554,7 @@ pub(crate) fn run() -> eframe::Result<()> {
     }
     #[allow(unused_mut)]
     let mut app = app::App::new(&waker, dirs, settings, options);
+    app.one_window = true;
     if guarded {
         app.remember_newest_run();
         app.enable_desktop_themes();

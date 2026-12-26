@@ -28,6 +28,7 @@ use crate::winamp::{MAX_SCALE, WinampState};
 
 use super::widgets::{SliderEvent, wheel_notches};
 
+pub mod column;
 mod equalizer;
 #[cfg(feature = "milkdrop")]
 mod milkdrop;
@@ -55,6 +56,21 @@ fn docked_milkdrop(settings: &crate::settings::Settings) -> Option<u32> {
 /// The stack's height in skin pixels: the main window, and the equalizer,
 /// the playlist and MilkDrop under it, whichever are open.
 fn stack_height(settings: &crate::settings::Settings) -> u32 {
+    let mut height = sections_height(settings);
+    if settings.playlist_open && !settings.playlist_shaded {
+        height += settings
+            .playlist_height
+            .clamp(layout::PLAYLIST_MIN_HEIGHT, layout::PLAYLIST_MAX_HEIGHT);
+    }
+    if let Some(panel) = docked_milkdrop(settings) {
+        height += panel;
+    }
+    height
+}
+
+/// The height of the sections that never stretch: the main window, the
+/// equalizer, and a rolled-up playlist, whichever are open.
+fn sections_height(settings: &crate::settings::Settings) -> u32 {
     let mut height = if settings.winamp_shaded {
         layout::SHADE_HEIGHT
     } else {
@@ -67,17 +83,8 @@ fn stack_height(settings: &crate::settings::Settings) -> u32 {
             layout::EQ_HEIGHT
         };
     }
-    if settings.playlist_open {
-        height += if settings.playlist_shaded {
-            layout::PLAYLIST_SHADE_HEIGHT
-        } else {
-            settings
-                .playlist_height
-                .clamp(layout::PLAYLIST_MIN_HEIGHT, layout::PLAYLIST_MAX_HEIGHT)
-        };
-    }
-    if let Some(panel) = docked_milkdrop(settings) {
-        height += panel;
+    if settings.playlist_open && settings.playlist_shaded {
+        height += layout::PLAYLIST_SHADE_HEIGHT;
     }
     height
 }
@@ -454,12 +461,19 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     let unit = unit(app, &ctx);
     fit_window(&ctx, window_size(&app.settings, unit));
     let origin = ui.max_rect().min;
-    let focused = ctx.input(|input| input.viewport().focused.unwrap_or(true));
     super::keys::handle(app, &ctx);
     for path in dropped_skins(&ctx) {
         app.actions.push(Action::InstallSkin(path));
     }
+    stack(app, ui, origin, unit, None);
+}
 
+/// Draws the player's sections one under another from `origin`. The playlist
+/// is `playlist_height` skin pixels tall where the layout decides it, as in
+/// the docked column, and otherwise as tall as it was dragged.
+fn stack(app: &mut App, ui: &mut Ui, origin: Pos2, unit: f32, playlist_height: Option<u32>) {
+    let ctx = ui.ctx().clone();
+    let focused = ctx.input(|input| input.viewport().focused.unwrap_or(true));
     let textures = app.winamp.textures(&ctx);
     let skin = app.winamp.skin.clone();
     let now = app.now_playing();
@@ -520,13 +534,17 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             textures: &textures,
             mask: None,
         };
-        playlist::show(app, &mut below, now.as_ref(), focused);
-        below_y += if app.settings.playlist_shaded {
-            layout::PLAYLIST_SHADE_HEIGHT
-        } else {
+        let height = playlist_height.unwrap_or_else(|| {
             app.settings
                 .playlist_height
                 .clamp(layout::PLAYLIST_MIN_HEIGHT, layout::PLAYLIST_MAX_HEIGHT)
+        });
+        let stretches = playlist_height.is_none();
+        playlist::show(app, &mut below, now.as_ref(), focused, height, stretches);
+        below_y += if app.settings.playlist_shaded {
+            layout::PLAYLIST_SHADE_HEIGHT
+        } else {
+            height
         };
     }
     #[cfg(feature = "milkdrop")]
@@ -1050,11 +1068,14 @@ fn clutter_bar(app: &mut App, view: &mut View, now: Option<&NowPlaying>) {
     }
     // D goes round every size, 1x to 4x: 1x is the skin pixel for pixel
     // on a display without scaling.
-    let scale = WinampState::scale(
-        &app.settings,
-        view.ui.ctx().pixels_per_point(),
-        &app.winamp.skin,
+    // Docked, it stops at the largest size the window has room for.
+    let pixels_per_point = view.ui.ctx().pixels_per_point();
+    let docked = app.winamp.docked.filter(|_| app.one_window);
+    let scale = docked.map_or_else(
+        || WinampState::scale(&app.settings, pixels_per_point, &app.winamp.skin),
+        |column| (column.unit * pixels_per_point).round() as u32,
     );
+    let largest = docked.map_or(MAX_SCALE, |column| column.largest);
     if view
         .lamp_button(
             layout::CLUTTER_D,
@@ -1065,7 +1086,7 @@ fn clutter_bar(app: &mut App, view: &mut View, now: Option<&NowPlaying>) {
         .on_hover_text(gettext(app.locale, "Size: 1x, 2x, 3x, 4x").as_ref())
         .clicked()
     {
-        let next = if scale >= MAX_SCALE { 1 } else { scale + 1 };
+        let next = if scale >= largest { 1 } else { scale + 1 };
         app.actions.push(Action::SetSkinScale(next as u8));
     }
     // V opened Winamp's visualisation menu; this one has the display's

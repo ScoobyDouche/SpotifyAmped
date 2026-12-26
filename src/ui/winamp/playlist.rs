@@ -35,15 +35,20 @@ struct Row {
 
 /// The whole panel, `height` skin pixels tall, drawn into a view whose
 /// origin is the panel's top left.
-pub(super) fn show(app: &mut App, view: &mut View, now: Option<&NowPlaying>, focused: bool) {
+/// The playlist, `height` skin pixels tall unless it is rolled up. Its corner
+/// stretches it only where the layout leaves its height to the person.
+pub(super) fn show(
+    app: &mut App,
+    view: &mut View,
+    now: Option<&NowPlaying>,
+    focused: bool,
+    height: u32,
+    stretches: bool,
+) {
     if app.settings.playlist_shaded {
         shade(app, view, now, focused);
         return;
     }
-    let height = app
-        .settings
-        .playlist_height
-        .max(layout::PLAYLIST_MIN_HEIGHT);
     frame(view, height, focused);
 
     let title = view.interact(
@@ -82,7 +87,9 @@ pub(super) fn show(app: &mut App, view: &mut View, now: Option<&NowPlaying>, foc
     let (rows, queue_uris) = rows(app, now);
     list(app, view, &rows, height);
     scrollbar(app, view, rows.len(), height);
-    grip(app, view, height);
+    if stretches {
+        grip(app, view, height);
+    }
     times(app, view, now, &rows, height);
     mini_transport(app, view, now, height);
     menus(app, view, &rows, &queue_uris, height);
