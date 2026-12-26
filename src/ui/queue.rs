@@ -21,7 +21,7 @@ pub fn page(app: &mut App, ui: &mut egui::Ui) {
         theme::text(
             ui,
             gettext(app.locale, "Queue"),
-            theme::bold(if app.one_window { 18.0 } else { 28.0 }),
+            theme::bold(app.title_size(28.0)),
             palette.text,
         );
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {

@@ -5833,6 +5833,30 @@ impl App {
         self.show_lyrics_panel && !self.docked()
     }
 
+    /// How large a page's title is: `stock`, or smaller in the one window.
+    pub fn title_size(&self, stock: f32) -> f32 {
+        if self.one_window { 18.0 } else { stock }
+    }
+
+    /// The skin's size on screen and the largest there is room for, in screen
+    /// pixels per skin pixel. Docked, the size chosen is only a wish.
+    pub fn skin_sizes(&self, pixels_per_point: f32) -> (u32, u32) {
+        match self.winamp.docked.filter(|_| self.docked()) {
+            Some(column) => (
+                (column.unit * pixels_per_point).round() as u32,
+                column.largest,
+            ),
+            None => (
+                crate::winamp::WinampState::scale(
+                    &self.settings,
+                    pixels_per_point,
+                    &self.winamp.skin,
+                ),
+                crate::winamp::MAX_SCALE,
+            ),
+        }
+    }
+
     /// Whether song lists are in their tight form without covers.
     pub fn compact_lists(&self) -> bool {
         self.one_window || self.settings.tracklist_compact

@@ -3056,7 +3056,7 @@ pub fn top_songs(app: &mut App, ui: &mut egui::Ui) {
     theme::text(
         ui,
         gettext(app.locale, "Your top songs"),
-        theme::bold(30.0),
+        theme::bold(app.title_size(30.0)),
         palette.text,
     );
     ui.add_space(4.0);

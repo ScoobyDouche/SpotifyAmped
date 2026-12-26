@@ -265,6 +265,69 @@ fn nav_button(
     }
 }
 
+/// The field that searches Spotify, `width` wide.
+fn search(app: &mut App, ui: &mut egui::Ui, width: f32) {
+    let palette = app.palette;
+    let locale = app.locale;
+    let id = egui::Id::unique("global-search");
+    let before = app.search.query.clone();
+    if app.search.focus_requested {
+        app.search.focus_requested = false;
+        // As in browsers, select the query on focus so typing replaces
+        // it. Apply the selection before the field draws: egui handles
+        // typed text inside `TextEdit::show`, so a character arriving
+        // this frame must already see the selection.
+        let mut state = egui::TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
+        let end = app.search.query.chars().count();
+        if end > 0 {
+            state
+                .cursor
+                .set_char_range(Some(egui::text::CCursorRange::two(
+                    egui::text::CCursor::new(0),
+                    egui::text::CCursor::new(end),
+                )));
+            state.store(ui.ctx(), id);
+        }
+        ui.memory_mut(|memory| memory.request_focus(id));
+    }
+    let selected = egui::TextEdit::load_state(ui.ctx(), id)
+        .and_then(|state| state.cursor.char_range())
+        .is_some_and(|range| !range.is_empty());
+    let response = super::widgets::search_field(
+        ui,
+        &palette,
+        app.locale,
+        id,
+        &mut app.search.query,
+        &gettext(locale, "What do you want to play?"),
+        width,
+    );
+    // Clear empties the field and hands it focus in the same frame.
+    // Neither should leave the page: only typing a query does.
+    let cleared = app.search.query.is_empty() && !before.is_empty();
+    if response.gained_focus() && !cleared && !matches!(app.page(), Page::Search) {
+        app.actions.push(Action::Open(Page::Search));
+    }
+    if app.search.query != before {
+        // Typing over a selection, or emptying the field, starts a
+        // new query rather than editing the last one.
+        if selected || app.search.query.is_empty() {
+            app.actions.push(Action::EndSearchRun);
+        }
+        app.search.typed_at = Some(std::time::Instant::now());
+        if !cleared && !matches!(app.page(), Page::Search) {
+            app.actions.push(Action::Open(Page::Search));
+        }
+    }
+    if response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
+        let query = app.search.query.clone();
+        app.actions.push(Action::Search(query));
+    }
+    if response.has_focus() && ui.input(|input| input.key_pressed(egui::Key::Escape)) {
+        response.surrender_focus();
+    }
+}
+
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
     let locale = app.locale;
@@ -301,7 +364,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         0.0
     };
     ui.add_space(window_controls.topbar_top + top_padding);
-    ui.allocate_ui_with_layout(
+    let row = ui.allocate_ui_with_layout(
         vec2(width, content_height - top_padding),
         Layout::left_to_right(Align::Center),
         |ui| {
@@ -453,79 +516,32 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 Yielding::Offline => offline_width,
             });
             let icons = device_width(false) + update_width(false);
-            let dropped = controls_to_drop(search_room, controls + icons + SEARCH_MIN, widths);
-            let shows = |control: Yielding| !YIELDING[..dropped].contains(&control);
-            let fit = if dropped == 0 {
-                topbar_fit(
-                    search_room,
-                    controls,
-                    device_width(true) + update_width(true),
-                    icons,
-                )
-            } else {
-                let freed: f32 = widths[..dropped].iter().sum();
-                TopbarFit {
-                    search: (search_room - ITEM_SPACING - (controls + icons - freed)).max(0.0),
-                    labels: false,
-                }
+            let divide = |field: f32| {
+                let dropped = controls_to_drop(search_room, controls + icons + field, widths);
+                let fit = if dropped == 0 {
+                    topbar_fit(
+                        search_room,
+                        controls,
+                        device_width(true) + update_width(true),
+                        icons,
+                    )
+                } else {
+                    let freed: f32 = widths[..dropped].iter().sum();
+                    TopbarFit {
+                        search: (search_room - ITEM_SPACING - (controls + icons - freed)).max(0.0),
+                        labels: false,
+                    }
+                };
+                (dropped, fit)
             };
-            let search_width = fit.search;
-            let id = egui::Id::unique("global-search");
-            let before = app.search.query.clone();
-            if app.search.focus_requested {
-                app.search.focus_requested = false;
-                // As in browsers, select the query on focus so typing replaces
-                // it. Apply the selection before the field draws: egui handles
-                // typed text inside `TextEdit::show`, so a character arriving
-                // this frame must already see the selection.
-                let mut state = egui::TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
-                let end = app.search.query.chars().count();
-                if end > 0 {
-                    state
-                        .cursor
-                        .set_char_range(Some(egui::text::CCursorRange::two(
-                            egui::text::CCursor::new(0),
-                            egui::text::CCursor::new(end),
-                        )));
-                    state.store(ui.ctx(), id);
-                }
-                ui.memory_mut(|memory| memory.request_focus(id));
-            }
-            let selected = egui::TextEdit::load_state(ui.ctx(), id)
-                .and_then(|state| state.cursor.char_range())
-                .is_some_and(|range| !range.is_empty());
-            let response = super::widgets::search_field(
-                ui,
-                &palette,
-                app.locale,
-                id,
-                &mut app.search.query,
-                &gettext(locale, "What do you want to play?"),
-                search_width,
-            );
-            // Clear empties the field and hands it focus in the same frame.
-            // Neither should leave the page: only typing a query does.
-            let cleared = app.search.query.is_empty() && !before.is_empty();
-            if response.gained_focus() && !cleared && !matches!(app.page(), Page::Search) {
-                app.actions.push(Action::Open(Page::Search));
-            }
-            if app.search.query != before {
-                // Typing over a selection, or emptying the field, starts a
-                // new query rather than editing the last one.
-                if selected || app.search.query.is_empty() {
-                    app.actions.push(Action::EndSearchRun);
-                }
-                app.search.typed_at = Some(std::time::Instant::now());
-                if !cleared && !matches!(app.page(), Page::Search) {
-                    app.actions.push(Action::Open(Page::Search));
-                }
-            }
-            if response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
-                let query = app.search.query.clone();
-                app.actions.push(Action::Search(query));
-            }
-            if response.has_focus() && ui.input(|input| input.key_pressed(egui::Key::Escape)) {
-                response.surrender_focus();
+            let (dropped, fit) = divide(SEARCH_MIN);
+            // The docked player can leave too little to type in: the field
+            // then has a line of its own, and the controls its place.
+            let below = app.one_window && fit.search < SEARCH_FLOOR;
+            let (dropped, fit) = if below { divide(0.0) } else { (dropped, fit) };
+            let shows = |control: Yielding| !YIELDING[..dropped].contains(&control);
+            if !below {
+                search(app, ui, fit.search);
             }
 
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -802,8 +818,17 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     app.actions.push(Action::ShowUpdate);
                 }
             });
+            below
         },
     );
+    if row.inner {
+        ui.horizontal(|ui| {
+            ui.add_space(super::widgets::PAGE_PADDING);
+            ui.spacing_mut().item_spacing.x = 0.0;
+            let room = width - 2.0 * super::widgets::PAGE_PADDING;
+            search(app, ui, room.clamp(0.0, SEARCH_MAX));
+        });
+    }
 }
 
 fn capitalize(text: &str) -> String {

@@ -23,7 +23,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             theme::text(
                 ui,
                 gettext(app.locale, "You're offline"),
-                theme::bold(28.0),
+                theme::bold(app.title_size(28.0)),
                 palette.text,
             );
             ui.add_space(8.0);
@@ -41,7 +41,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     }
     ui.add_space(6.0);
     let greeting = crate::util::greeting(app.locale);
-    let size = if app.one_window { 18.0 } else { 30.0 };
+    let size = app.title_size(30.0);
     theme::text(ui, greeting.as_ref(), theme::bold(size), palette.text);
     ui.add_space(12.0);
     quick_access(app, ui);

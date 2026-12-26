@@ -9718,6 +9718,130 @@ mod tests {
         app.backend.shutdown();
     }
 
+    /// In a small window the search field has room to read a search in, and
+    /// the buttons it gave way to are all there.
+    #[test]
+    fn a_small_window_keeps_a_search_field_to_type_in() {
+        let (ctx, mut app) = accessible_app("docked-small-search");
+        for width in (crate::window::MAIN_MIN_SIZE[0] as usize..1400).step_by(40) {
+            let size = egui::vec2(width as f32, crate::window::MAIN_MIN_SIZE[1]);
+            let forward = docked_place(&ctx, &mut app, size, "Forward").expect("it is drawn");
+            let devices =
+                docked_place(&ctx, &mut app, size, "Connect to a device").expect("it is drawn");
+            let field = ctx
+                .read_response(egui::Id::unique("global-search"))
+                .expect("it is drawn")
+                .rect;
+            // Its icon and the button that clears it take 64 more.
+            assert!(field.width() >= 66.0, "{field:?} at {width}");
+            assert!(field.right() <= size.x, "{field:?} at {width}");
+            assert!(!field.intersects(forward), "{field:?} {forward:?}");
+            assert!(!field.intersects(devices), "{field:?} {devices:?}");
+        }
+        app.backend.shutdown();
+    }
+
+    /// The pages of the one window have titles of one size.
+    #[test]
+    fn page_titles_are_one_size_in_one_window() {
+        let (ctx, mut app) = accessible_app("docked-titles");
+        for (page, title) in [
+            (Page::Skins, "Skins"),
+            (Page::Settings, "Settings"),
+            (Page::Queue, "Queue"),
+            (Page::NewReleases, "New releases"),
+            (Page::TopSongs, "Your top songs"),
+            (Page::Albums, "Albums"),
+        ] {
+            app.open(page);
+            let size = egui::vec2(1400.0, 900.0);
+            docked_frame(&ctx, &mut app, size);
+            let output = docked_frame(&ctx, &mut app, size);
+            let largest = output
+                .shapes
+                .iter()
+                .filter_map(|shape| match &shape.shape {
+                    egui::Shape::Text(text) if text.galley.job.text == title => {
+                        Some(text.galley.job.sections[0].format.font_id.size)
+                    }
+                    _ => None,
+                })
+                .fold(0.0, f32::max);
+            assert_eq!(largest, 18.0, "{title}");
+        }
+        app.backend.shutdown();
+    }
+
+    /// The player's menu and Settings mark the size on screen, and offer only
+    /// those the window has room for.
+    #[test]
+    fn the_sizes_offered_are_those_that_fit() {
+        let size = egui::vec2(1000.0, 900.0);
+        let (ctx, mut app) = accessible_app("docked-sizes");
+        app.settings.skin_scale = Some(4);
+        docked_frame(&ctx, &mut app, size);
+        let column = app.winamp.docked.expect("it is docked");
+        let shown = column.unit.round() as u32;
+        assert!(shown < 4, "the wish does not fit");
+        let sizes = |ctx: &egui::Context, app: &mut App| {
+            docked_frame(ctx, app, size);
+            let tree = docked_frame(ctx, app, size)
+                .platform_output
+                .accesskit_update
+                .expect("accessibility is on");
+            ["1x", "2x", "3x", "4x"].map(|label| {
+                let (_, node) = tree
+                    .nodes
+                    .iter()
+                    .find(|(_, node)| node.label() == Some(label))
+                    .unwrap_or_else(|| panic!("{label} is offered"));
+                (!node.is_disabled(), node.toggled())
+            })
+        };
+        let options = crate::skin::layout::OPTIONS_BUTTON;
+        let at = egui::pos2(
+            (options.x as f32 + 60.0) * column.unit,
+            (options.y as f32 + 3.0) * column.unit,
+        );
+        for pressed in [true, false] {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                events: vec![
+                    egui::Event::PointerMoved(at),
+                    egui::Event::PointerButton {
+                        pos: at,
+                        button: egui::PointerButton::Secondary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ],
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| app.frame_ui(ui));
+            output.textures_delta.clear();
+        }
+        let menu = sizes(&ctx, &mut app);
+        for (index, (enabled, on)) in menu.into_iter().enumerate() {
+            let candidate = index as u32 + 1;
+            assert_eq!(enabled, candidate <= column.largest, "menu {candidate}x");
+            let expected = egui::accesskit::Toggled::from(candidate == shown);
+            assert_eq!(on, Some(expected), "menu {candidate}x");
+        }
+        egui::Popup::close_all(&ctx);
+        app.open(Page::Settings);
+        app.winamp.demo_settings_filter = Some("size".into());
+        let settings = sizes(&ctx, &mut app);
+        for (index, (enabled, _)) in settings.into_iter().enumerate() {
+            let candidate = index as u32 + 1;
+            assert_eq!(
+                enabled,
+                candidate <= column.largest,
+                "Settings {candidate}x"
+            );
+        }
+        app.backend.shutdown();
+    }
+
     /// The skin's lists scroll about as fast as the ones they replaced, song
     /// for song: twice as many fit, so a whole frame does more. Run it
     /// optimised, on its own, with `--ignored --nocapture`.

@@ -469,7 +469,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     theme::text(
         ui,
         gettext(locale, "Settings"),
-        theme::bold(28.0),
+        theme::bold(app.title_size(28.0)),
         palette.text,
     );
     ui.add_space(4.0);
@@ -2018,19 +2018,26 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 }
             });
             filtered_row(ui, &palette, &needle, &mini_player, &mini_rows[4], |ui| {
-                let scale = crate::winamp::WinampState::scale(
+                let pixels_per_point = ui.ctx().pixels_per_point();
+                let (scale, largest) = app.skin_sizes(pixels_per_point);
+                let chosen = crate::winamp::WinampState::scale(
                     &app.settings,
-                    ui.ctx().pixels_per_point(),
+                    pixels_per_point,
                     &app.winamp.skin,
                 );
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
                     for candidate in 1..=crate::winamp::MAX_SCALE {
                         let label = format!("{candidate}x");
-                        if theme::soft_button(ui, &palette, None, &label, candidate == scale)
-                            .clicked()
-                            && candidate != scale
-                        {
+                        let button = ui
+                            .add_enabled_ui(candidate <= largest, |ui| {
+                                theme::soft_button(ui, &palette, None, &label, candidate == scale)
+                            })
+                            .inner
+                            .on_disabled_hover_text(
+                                gettext(locale, "Needs a larger window").as_ref(),
+                            );
+                        if button.clicked() && candidate != chosen {
                             app.actions.push(Action::SetSkinScale(candidate as u8));
                         }
                     }

@@ -938,12 +938,14 @@ fn options_menu(app: &mut App, ui: &mut Ui, unit: f32) {
     let locale = app.locale;
     let font = menu_font(unit);
     ui.set_min_width(font * 11.0);
-    let scale = WinampState::scale(&app.settings, ui.ctx().pixels_per_point(), &app.winamp.skin);
+    let (scale, largest) = app.skin_sizes(ui.ctx().pixels_per_point());
     ui.horizontal(|ui| {
         ui.label(gettext(locale, "Size").as_ref());
         for candidate in 1..=MAX_SCALE {
+            let label = egui::Button::selectable(candidate == scale, format!("{candidate}x"));
             if ui
-                .selectable_label(candidate == scale, format!("{candidate}x"))
+                .add_enabled(candidate <= largest, label)
+                .on_disabled_hover_text(gettext(locale, "Needs a larger window").as_ref())
                 .clicked()
             {
                 app.actions.push(Action::SetSkinScale(candidate as u8));
@@ -1137,13 +1139,7 @@ fn clutter_bar(app: &mut App, view: &mut View, now: Option<&NowPlaying>) {
     // D goes round every size, 1x to 4x: 1x is the skin pixel for pixel
     // on a display without scaling.
     // Docked, it stops at the largest size the window has room for.
-    let pixels_per_point = view.ui.ctx().pixels_per_point();
-    let docked = app.winamp.docked.filter(|_| app.one_window);
-    let scale = docked.map_or_else(
-        || WinampState::scale(&app.settings, pixels_per_point, &app.winamp.skin),
-        |column| (column.unit * pixels_per_point).round() as u32,
-    );
-    let largest = docked.map_or(MAX_SCALE, |column| column.largest);
+    let (scale, largest) = app.skin_sizes(view.ui.ctx().pixels_per_point());
     if view
         .lamp_button(
             layout::CLUTTER_D,

@@ -29,7 +29,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     theme::text(
         ui,
         gettext(locale, "Skins"),
-        theme::bold(30.0),
+        theme::bold(app.title_size(30.0)),
         palette.text,
     );
     ui.add_space(4.0);
