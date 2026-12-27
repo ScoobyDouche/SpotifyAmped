@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=SpotifyAmped
+GenericName=Music Player
+Comment=A one-window, Winamp-style Spotify client
+Exec=spotifyamped %u
+Terminal=false
+Categories=AudioVideo;Audio;Player;Music;
+Keywords=spotify;music;player;winamp;spotifast;
+Icon=spotifast
+StartupNotify=true
+StartupWMClass=spotifyamped
+MimeType=x-scheme-handler/spotify;

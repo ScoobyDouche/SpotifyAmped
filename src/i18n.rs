@@ -2,7 +2,43 @@
 //! for every message a catalog has not translated yet. The interface follows
 //! the operating system's language unless Settings names another one.
 
-pub use fastframe_i18n::{gettext, ngettext, pgettext};
+use std::borrow::Cow;
+
+/// Translates `source`, under this build's own name.
+pub fn gettext<L: fastframe_i18n::Locale>(locale: L, source: &'static str) -> Cow<'static, str> {
+    rebrand(fastframe_i18n::gettext(locale, source))
+}
+
+/// Translates a phrase whose meaning depends on `context`, under this
+/// build's own name.
+pub fn pgettext<L: fastframe_i18n::Locale>(
+    locale: L,
+    context: &'static str,
+    source: &'static str,
+) -> Cow<'static, str> {
+    rebrand(fastframe_i18n::pgettext(locale, context, source))
+}
+
+/// Translates a phrase that depends on `count`, under this build's own name.
+pub fn ngettext<L: fastframe_i18n::Locale>(
+    locale: L,
+    singular: &'static str,
+    plural: &'static str,
+    count: u32,
+) -> Cow<'static, str> {
+    rebrand(fastframe_i18n::ngettext(locale, singular, plural, count))
+}
+
+/// The catalogs name the app Spotifast in every language; this build shows
+/// its own name instead, in the same places. Web addresses are lower case
+/// and stay as they are.
+fn rebrand(text: Cow<'static, str>) -> Cow<'static, str> {
+    if text.contains("Spotifast") {
+        Cow::Owned(text.replace("Spotifast", crate::APP_NAME))
+    } else {
+        text
+    }
+}
 
 include!(concat!(env!("OUT_DIR"), "/catalogs.rs"));
 

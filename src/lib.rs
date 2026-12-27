@@ -1,5 +1,13 @@
 //! Spotifast's internals, exposed so diagnostics and tests can reach them.
 
+/// This build's name, as people see it: a one-window Winamp-style fork of
+/// Spotifast.
+pub const APP_NAME: &str = "SpotifyAmped";
+/// The id this build's folders, single-instance slot, desktop entry, tray
+/// and media controls go by, so it never shares them with the original
+/// Spotifast installed beside it.
+pub const APP_ID: &str = "spotifyamped";
+
 pub mod account_cache;
 pub mod api;
 pub mod app;

@@ -273,7 +273,7 @@ fn run_control(control: Control) -> i32 {
             }
         }
         Err(error) => {
-            eprintln!("Spotifast is not running or does not support remote control: {error}");
+            eprintln!("SpotifyAmped is not running or does not support remote control: {error}");
             return 1;
         }
     };
@@ -299,7 +299,7 @@ fn write_reply(out: &mut impl std::io::Write, text: &str) -> i32 {
 /// sandbox's app id, which Flatpak always sets in `FLATPAK_ID`.
 #[cfg(target_os = "linux")]
 fn desktop_entry() -> String {
-    fastframe_desktop::desktop_entry("spotifast")
+    fastframe_desktop::desktop_entry(spotifast::APP_ID)
 }
 
 /// The `nowplaying` snapshot as one human-readable line.
@@ -431,11 +431,11 @@ pub(crate) fn run() -> eframe::Result<()> {
         None
     };
     let default_filter = if cli.verbose {
-        "info,librespot=info,spotifast=debug"
+        "info,librespot=info,spotifast=debug,spotifyamped=debug"
     } else {
         // Which system face draws each script the interface font lacks,
         // one line per script at startup, for reports of odd-looking text.
-        "warn,spotifast=info,fastframe_fonts=info"
+        "warn,spotifast=info,spotifyamped=info,fastframe_fonts=info"
     };
     #[cfg(feature = "demo")]
     let demo_dirs = cli.demo_data.as_ref().map(|base| paths::AppDirs {
@@ -457,13 +457,13 @@ pub(crate) fn run() -> eframe::Result<()> {
     // Launched from a desktop, stderr goes nowhere; keep the run's log where
     // a bug report can find it, and a line per panic in the panic log (with
     // any link in its message removed: a URL can carry a token).
-    if let Err(error) = fastframe_log::Logging::new("spotifast", env!("CARGO_PKG_VERSION"))
+    if let Err(error) = fastframe_log::Logging::new(spotifast::APP_ID, env!("CARGO_PKG_VERSION"))
         .filter(default_filter)
         .file(dirs.log_file())
         // A repeated warning once grew the log to 155 GB (#1233). 10 MiB
         // holds days of ordinary use and a verbose run's detail, and still
         // attaches to a GitHub issue (25 MB per file). Past it the file
-        // becomes spotifast.1.log and a new one starts.
+        // becomes spotifyamped.1.log and a new one starts.
         .max_file_size(10 * 1024 * 1024)
         .panic_log(dirs.panic_log())
         .panic_message(fastframe_log::PanicMessage::Redacted(
@@ -755,7 +755,7 @@ pub(crate) fn run() -> eframe::Result<()> {
                 screen_asked: None,
             }))
         }));
-        fastframe_graphics::Graphics::new("Spotifast")
+        fastframe_graphics::Graphics::new(spotifast::APP_NAME)
             .help(spotifast::window::DOWNLOAD_PAGE)
             .dialog(move |trouble| spotifast::window::no_window_dialog(locale, trouble))
             .run_native(
@@ -897,7 +897,7 @@ fn native_options(
     #[cfg(target_os = "linux")]
     let app_id = desktop_entry();
     #[cfg(not(target_os = "linux"))]
-    let app_id = "spotifast";
+    let app_id = spotifast::APP_ID;
     let icon = if cfg!(target_os = "macos") {
         // macOS takes the dock icon from the bundle's .icns, which is the
         // 1024px drawing with the platform's rounding. Setting a window
@@ -907,7 +907,7 @@ fn native_options(
         app_icon()
     };
     let viewport = egui::ViewportBuilder::default()
-        .with_title("Spotifast")
+        .with_title(spotifast::APP_NAME)
         .with_app_id(app_id)
         .with_taskbar(true)
         .with_icon(icon);

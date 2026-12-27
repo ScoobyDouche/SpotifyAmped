@@ -798,7 +798,7 @@ pub enum AutostartRequest {
 /// Spotifast's registration to start at login. The hidden start passes
 /// `--start-hidden`, which the command line takes.
 pub fn autostart() -> fastframe_autostart::Autostart {
-    fastframe_autostart::Autostart::new("spotifast", "Spotifast")
+    fastframe_autostart::Autostart::new(crate::APP_ID, crate::APP_NAME)
 }
 
 pub enum Command {
@@ -4791,7 +4791,7 @@ impl Worker {
                 if !lease.current() {
                     return Err("Sign-in changed before receiver activation.".into());
                 }
-                crate::zeroconf::add_user(&http, &receiver, &info, &credentials, "Spotifast")
+                crate::zeroconf::add_user(&http, &receiver, &info, &credentials, crate::APP_NAME)
                     .map_err(|error| error.to_string())
             })();
             let _ = events.send(Event::ReceiverActivated { name, result });
@@ -9764,6 +9764,27 @@ mod authorization_tests {
     /// Tests that bind the playback callback port take turns.
     static PLAYBACK_PORT: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+    /// Holds the playback callback port so the browser flow stops at its port
+    /// check. Another test's sign-in can hold it for a moment without taking
+    /// [`PLAYBACK_PORT`], so a busy port is retried for a while; if it stays
+    /// busy, it is occupied all the same, which is what the caller wants.
+    fn occupy_playback_port() -> Option<std::net::TcpListener> {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            match std::net::TcpListener::bind(("127.0.0.1", crate::auth::PLAYBACK_REDIRECT_PORT)) {
+                Ok(listener) => return Some(listener),
+                Err(error)
+                    if error.kind() == std::io::ErrorKind::AddrInUse
+                        && std::time::Instant::now() < deadline =>
+                {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::AddrInUse => return None,
+                Err(error) => panic!("cannot hold the playback port: {error}"),
+            }
+        }
+    }
+
     fn failed(events: &std::sync::mpsc::Receiver<Event>) -> Vec<String> {
         events
             .try_iter()
@@ -9880,9 +9901,7 @@ mod authorization_tests {
         // Only Spotify rejecting the grant goes to the browser. The port is
         // held so the browser flow stops at its port check and opens nothing.
         let _port = PLAYBACK_PORT.lock().unwrap_or_else(|p| p.into_inner());
-        let _occupied =
-            std::net::TcpListener::bind(("127.0.0.1", crate::auth::PLAYBACK_REDIRECT_PORT))
-                .unwrap();
+        let _occupied = occupy_playback_port();
         let session = worker.album_type_lookup.session_generation;
         worker.on_engine_connected(
             session,
@@ -9937,9 +9956,7 @@ mod authorization_tests {
             ))))
             .unwrap();
         let _ = events.try_iter().count();
-        let _occupied =
-            std::net::TcpListener::bind(("127.0.0.1", crate::auth::PLAYBACK_REDIRECT_PORT))
-                .unwrap();
+        let _occupied = occupy_playback_port();
         let attempt = worker.authorization_attempt;
 
         worker.authorize_playback();

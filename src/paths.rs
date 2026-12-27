@@ -13,7 +13,27 @@ use std::path::{Path, PathBuf};
 /// the single-instance files a running installed copy holds locked and the
 /// logs of its runs.
 const FOLDERS: fastframe_dirs::App = fastframe_dirs::App {
-    not_copied: &["instance", "spotifast.log", "spotifast.1.log", "panic.log"],
+    not_copied: &[
+        "instance",
+        "spotifyamped.log",
+        "spotifyamped.1.log",
+        "spotifyamped.previous.log",
+        "panic.log",
+    ],
+    ..fastframe_dirs::App::new(crate::APP_ID, "me", "scoobydouche", crate::APP_ID)
+};
+
+/// The original Spotifast's per-user folders. This build's own start as a
+/// copy of them the first time, so settings and sign-in carry over; after
+/// that each keeps its own.
+const ORIGINAL: fastframe_dirs::App = fastframe_dirs::App {
+    not_copied: &[
+        "instance",
+        "spotifast.log",
+        "spotifast.1.log",
+        "spotifast.previous.log",
+        "panic.log",
+    ],
     ..fastframe_dirs::App::new("spotifast", "me", "paolino", "spotifast")
 };
 
@@ -75,13 +95,33 @@ impl AppDirs {
     /// time from the per-user ones, or the per-user ones. Call it once this
     /// process is the running copy, before the window opens.
     pub fn discover() -> Found {
+        let mut lines = Vec::new();
+        if FOLDERS.portable().folder().is_none()
+            && let (Some(own), Some(original)) = (FOLDERS.installed(), ORIGINAL.installed())
+        {
+            match adopt_original(&own, &original) {
+                Ok(true) => lines.push((
+                    log::Level::Info,
+                    format!(
+                        "first start: copied the settings in {} and the state in {} from the original Spotifast",
+                        original.config.display(),
+                        original.state.display()
+                    ),
+                )),
+                Ok(false) => {}
+                Err(error) => lines.push((
+                    log::Level::Warn,
+                    format!("unable to copy the original Spotifast's settings: {error}"),
+                )),
+            }
+        }
         let found = FOLDERS.discover(|copy, from| {
             // The copy starts with the sign-in it was made from, under
             // credential entries of its own.
             crate::credentials::adopt_profile(&copy.state, &from.state)
         });
         let dirs = found.dirs.map_or_else(Self::fallback, Self::from);
-        let mut lines: Vec<_> = describe(&dirs, &found.mode).into_iter().collect();
+        lines.extend(describe(&dirs, &found.mode));
         let portable = matches!(found.mode, fastframe_dirs::Mode::Portable { .. });
         if portable {
             // The per-user file may be an installed copy's, so it stays.
@@ -125,9 +165,9 @@ impl AppDirs {
     fn fallback() -> Self {
         let fallback = std::env::current_dir().unwrap_or_default();
         Self {
-            config: fallback.join("spotifast-config"),
-            state: fallback.join("spotifast-state"),
-            cache: fallback.join("spotifast-cache"),
+            config: fallback.join("spotifyamped-config"),
+            state: fallback.join("spotifyamped-state"),
+            cache: fallback.join("spotifyamped-cache"),
         }
     }
 
@@ -175,7 +215,7 @@ impl AppDirs {
 
     /// The log of the current run, replaced at every start.
     pub fn log_file(&self) -> PathBuf {
-        self.state.join("spotifast.log")
+        self.state.join("spotifyamped.log")
     }
 
     /// Where a panic is recorded before the process dies of it.
@@ -299,9 +339,104 @@ fn account_file_name(account_id: &str) -> String {
 }
 
 /// What eframe remembers about the main window, in the folder it picks
-/// itself, which on Windows is `%APPDATA%\spotifast\data`.
+/// itself, which on Windows is `%APPDATA%\spotifyamped\data`.
 pub fn installed_window_file() -> Option<PathBuf> {
-    eframe::storage_dir("spotifast").map(|dir| dir.join("app.ron"))
+    eframe::storage_dir(crate::APP_ID).map(|dir| dir.join("app.ron"))
+}
+
+/// Fills this build's per-user folders, `own`, from the original Spotifast's,
+/// `original`, when this build has none yet and the original has settings.
+/// Each folder is copied beside its place and moved in whole, so a copy cut
+/// short is tried again at the next start. The copied state signs in under
+/// credential entries of its own, as a portable copy's does. `true` when it
+/// copied.
+fn adopt_original(
+    own: &fastframe_dirs::Dirs,
+    original: &fastframe_dirs::Dirs,
+) -> std::io::Result<bool> {
+    if own.config.exists()
+        || own.state.exists()
+        || own.config == original.config
+        || !original.config.join("settings.json").is_file()
+    {
+        return Ok(false);
+    }
+    let mut moves = Vec::new();
+    let mut folders = vec![(&original.config, &own.config, &[][..])];
+    if own.state != own.config {
+        folders.push((&original.state, &own.state, ORIGINAL.not_copied));
+    }
+    for (from, to, skipped) in folders {
+        let partial = to.with_extension("partial");
+        if partial.exists() {
+            std::fs::remove_dir_all(&partial)?;
+        }
+        if from.is_dir() {
+            copy_tree(from, &partial, skipped)?;
+        } else {
+            std::fs::create_dir_all(&partial)?;
+        }
+        moves.push((partial, to.clone()));
+    }
+    rename_device(&moves[0].0.join("settings.json"))?;
+    crate::credentials::adopt_profile(
+        &moves.last().expect("one folder at least").0,
+        &original.state,
+    )?;
+    for (partial, to) in moves {
+        if let Some(parent) = to.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::rename(partial, to)?;
+    }
+    if let (Some(from), Some(to)) = (eframe::storage_dir("spotifast"), installed_window_file()) {
+        adopt_window_file(&from.join("app.ron"), &to)?;
+    }
+    Ok(true)
+}
+
+/// Gives copied settings this build's name on Spotify Connect when they still
+/// have the original's default, so the two can be told apart. A name the
+/// person chose stays.
+fn rename_device(settings: &Path) -> std::io::Result<()> {
+    let text = std::fs::read_to_string(settings)?;
+    // Unreadable settings are for `Settings::load` to report.
+    let Ok(mut value) =
+        serde_json::from_str::<serde_json::Value>(text.trim_start_matches('\u{feff}'))
+    else {
+        return Ok(());
+    };
+    if value.get("device_name").and_then(|name| name.as_str()) == Some("Spotifast") {
+        value["device_name"] = crate::APP_NAME.into();
+        fastframe_file::write(settings, serde_json::to_string_pretty(&value)?)?;
+    }
+    Ok(())
+}
+
+/// Copies the folder `from` to `to`, files and links alike, leaving out the
+/// names in `skipped` directly inside it.
+fn copy_tree(from: &Path, to: &Path, skipped: &[&str]) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        if name.to_str().is_some_and(|name| skipped.contains(&name)) {
+            continue;
+        }
+        let kind = entry.file_type()?;
+        let target = to.join(&name);
+        if kind.is_dir() {
+            copy_tree(&entry.path(), &target, &[])?;
+        } else if kind.is_symlink() {
+            #[cfg(unix)]
+            std::os::unix::fs::symlink(std::fs::read_link(entry.path())?, &target)?;
+            #[cfg(not(unix))]
+            std::fs::copy(entry.path(), &target).map(drop)?;
+        } else {
+            std::fs::copy(entry.path(), &target)?;
+        }
+    }
+    Ok(())
 }
 
 /// Gives a portable copy that has no window file yet a copy of `from`, so
@@ -463,13 +598,77 @@ mod tests {
         );
     }
 
-    /// Installed copies, and every copy on Linux and macOS, keep the folders
-    /// they always had.
+    fn dirs_in(root: &Path) -> fastframe_dirs::Dirs {
+        fastframe_dirs::Dirs::inside(root)
+    }
+
+    /// The first start carries the original's settings and state over under
+    /// this build's name, and leaves the original as it was.
     #[test]
-    fn the_per_user_folders_are_the_ones_spotifast_always_used() {
-        let Some(project) = directories::ProjectDirs::from("me", "paolino", "spotifast") else {
+    fn the_first_start_copies_the_original_and_later_ones_do_not() {
+        let root = folder("adopt-original");
+        let (own, original) = (dirs_in(&root.join("own")), dirs_in(&root.join("original")));
+
+        assert!(!adopt_original(&own, &original).unwrap(), "nothing to copy");
+        assert!(!own.config.exists() && !own.state.exists());
+
+        std::fs::create_dir_all(original.config.join("skins")).unwrap();
+        std::fs::create_dir_all(original.state.join("soloist")).unwrap();
+        let settings = r#"{"device_name":"Spotifast","bitrate":160}"#;
+        std::fs::write(original.config.join("settings.json"), settings).unwrap();
+        std::fs::write(original.config.join("skins/a.wsz"), "skin").unwrap();
+        std::fs::write(original.state.join("soloist/key"), "paired").unwrap();
+        std::fs::write(original.state.join("spotifast.log"), "old run").unwrap();
+
+        assert!(adopt_original(&own, &original).unwrap());
+        let copied: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(own.config.join("settings.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(copied["device_name"], crate::APP_NAME);
+        assert_eq!(copied["bitrate"], 160);
+        assert!(own.config.join("skins/a.wsz").is_file());
+        assert!(own.state.join("soloist/key").is_file());
+        assert!(!own.state.join("spotifast.log").exists());
+        assert_eq!(
+            std::fs::read_to_string(original.config.join("settings.json")).unwrap(),
+            settings,
+            "the original is only read"
+        );
+
+        std::fs::write(own.config.join("settings.json"), "mine").unwrap();
+        assert!(!adopt_original(&own, &original).unwrap());
+        assert_eq!(
+            std::fs::read_to_string(own.config.join("settings.json")).unwrap(),
+            "mine"
+        );
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_device_name_someone_chose_is_kept() {
+        let root = folder("adopt-device-name");
+        let file = root.join("settings.json");
+        std::fs::write(&file, r#"{"device_name":"Desk"}"#).unwrap();
+        rename_device(&file).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            r#"{"device_name":"Desk"}"#
+        );
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// This build never shares folders with the original Spotifast.
+    #[test]
+    fn the_per_user_folders_are_this_builds_own() {
+        let Some(project) = directories::ProjectDirs::from("me", "scoobydouche", crate::APP_ID)
+        else {
             return;
         };
+        assert_ne!(
+            FOLDERS.installed().unwrap().config,
+            ORIGINAL.installed().unwrap().config
+        );
         let dirs = AppDirs::installed();
         assert_eq!(dirs.config, project.config_dir());
         assert_eq!(

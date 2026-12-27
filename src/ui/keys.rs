@@ -46,6 +46,15 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
         && app.user.is_some()
         && !app.settings.winamp_window
         && (app.dialog.is_none() || matches!(app.dialog, Some(Dialog::Palette)));
+    // The one window always has a search field in sight, so a letter typed
+    // after it lost focus must not like a song or stop the shuffle: there the
+    // single letters need Alt. Full screen lyrics and MilkDrop have nothing
+    // to type into and keep them plain.
+    let letter = if app.one_window && app.lyrics_fullscreen.is_none() && !app.milkdrop_framed() {
+        Modifiers::ALT
+    } else {
+        Modifiers::NONE
+    };
     let mut actions = Vec::new();
     ctx.input_mut(|input| {
         // With songs picked, Shift+Q is the song list's: it queues them.
@@ -160,16 +169,16 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
             );
             key(Modifiers::SHIFT, Key::ArrowLeft, Action::SeekBy(-10_000));
             key(Modifiers::SHIFT, Key::ArrowRight, Action::SeekBy(10_000));
-            key(Modifiers::NONE, Key::M, Action::ToggleMute);
-            key(Modifiers::NONE, Key::S, Action::ToggleShuffle);
-            key(Modifiers::NONE, Key::R, Action::CycleRepeat);
+            key(letter, Key::M, Action::ToggleMute);
+            key(letter, Key::S, Action::ToggleShuffle);
+            key(letter, Key::R, Action::CycleRepeat);
             if !queue_key_is_the_lists {
-                key(Modifiers::NONE, Key::Q, Action::ToggleQueuePanel);
+                key(letter, Key::Q, Action::ToggleQueuePanel);
             }
-            key(Modifiers::NONE, Key::L, Action::ToggleLyricsPanel);
+            key(letter, Key::L, Action::ToggleLyricsPanel);
             key(Modifiers::NONE, Key::Slash, Action::FocusSearch);
             key(
-                Modifiers::NONE,
+                letter,
                 Key::F,
                 if app.milkdrop_framed() {
                     Action::MilkdropFullscreen
@@ -189,7 +198,7 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
     });
     if !editing_text
         && app.dialog.is_none()
-        && ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::B))
+        && ctx.input_mut(|input| input.consume_key(letter, Key::B))
         && let Some(now) = app.now_playing().filter(|now| !now.is_episode)
     {
         actions.push(Action::ToggleSaved(now.uri));
@@ -294,8 +303,12 @@ pub(super) fn scroll_page(ui: &egui::Ui) {
 /// The rows of the keyboard shortcuts dialog: the keys, then what they do.
 /// Key names stay as the keyboard prints them; words around them, and
 /// every description, are translated.
-pub fn shortcuts(locale: Locale) -> Vec<(Cow<'static, str>, Cow<'static, str>)> {
+pub fn shortcuts(locale: Locale, one_window: bool) -> Vec<(Cow<'static, str>, Cow<'static, str>)> {
     let keys = |text: &'static str| Cow::Borrowed(text);
+    // Single letters need Alt in the one window; see [`handle`].
+    let letter = |plain: &'static str, with_alt: &'static str| {
+        Cow::Borrowed(if one_window { with_alt } else { plain })
+    };
     vec![
         (
             pgettext(locale, "key", "Space"),
@@ -313,16 +326,16 @@ pub fn shortcuts(locale: Locale) -> Vec<(Cow<'static, str>, Cow<'static, str>)> 
             keys(platform_shortcut("Ctrl+↑  /  Ctrl+↓", "Cmd+↑  /  Cmd+↓")),
             gettext(locale, "Volume up or down"),
         ),
-        (keys("M"), gettext(locale, "Mute or unmute")),
+        (letter("M", "Alt+M"), gettext(locale, "Mute or unmute")),
         (
-            keys("B"),
+            letter("B", "Alt+B"),
             gettext(locale, "Like or unlike the playing song"),
         ),
-        (keys("S"), gettext(locale, "Toggle shuffle")),
-        (keys("R"), gettext(locale, "Cycle repeat")),
-        (keys("Q"), gettext(locale, "Show the queue")),
-        (keys("L"), gettext(locale, "Show the lyrics")),
-        (keys("F"), gettext(locale, "Full screen lyrics")),
+        (letter("S", "Alt+S"), gettext(locale, "Toggle shuffle")),
+        (letter("R", "Alt+R"), gettext(locale, "Cycle repeat")),
+        (letter("Q", "Alt+Q"), gettext(locale, "Show the queue")),
+        (letter("L", "Alt+L"), gettext(locale, "Show the lyrics")),
+        (letter("F", "Alt+F"), gettext(locale, "Full screen lyrics")),
         #[cfg(feature = "milkdrop")]
         (
             keys("V"),
@@ -681,15 +694,88 @@ mod tests {
         } else {
             "Cmd+"
         };
-        for (keys, _) in shortcuts(Locale::English) {
+        for (keys, _) in shortcuts(Locale::English, false) {
             assert!(!keys.contains(other), "wrong modifier in {keys}");
         }
+    }
+
+    /// A stray letter must not like a song or change playback while the
+    /// search field is in sight; Alt with the letter does.
+    #[test]
+    fn single_letters_need_alt_in_the_one_window() {
+        let root =
+            std::env::temp_dir().join(format!("spotifast-alt-letters-test-{}", std::process::id()));
+        let dirs = AppDirs {
+            config: root.join("config"),
+            state: root.join("state"),
+            cache: root.join("cache"),
+        };
+        let mut app = App::new(
+            &crate::backend::Waker::default(),
+            dirs,
+            Settings::default(),
+            AppOptions {
+                media_controls: false,
+                restore_sign_in: false,
+                tray: false,
+                autostart: false,
+            },
+        );
+        crate::demo::populate(&mut app);
+        let ctx = egui::Context::default();
+        let mut press = |one_window: bool, key: Key, modifiers: Modifiers| {
+            app.one_window = one_window;
+            app.actions.clear();
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    events: vec![egui::Event::Key {
+                        key,
+                        physical_key: None,
+                        pressed: true,
+                        repeat: false,
+                        modifiers,
+                    }],
+                    ..Default::default()
+                },
+                |ui| handle(&mut app, ui.ctx()),
+            );
+            output.textures_delta.clear();
+            format!("{:?}", app.actions)
+        };
+        for (key, action) in [
+            (Key::M, Action::ToggleMute),
+            (Key::S, Action::ToggleShuffle),
+            (Key::R, Action::CycleRepeat),
+            (Key::Q, Action::ToggleQueuePanel),
+            (Key::L, Action::ToggleLyricsPanel),
+            (Key::F, Action::SetLyricsFullscreen(true)),
+            (Key::B, Action::ToggleSaved("spotify:track:trk0".into())),
+        ] {
+            let done = format!("{:?}", [action]);
+            assert_eq!(press(true, key, Modifiers::NONE), "[]", "plain {key:?}");
+            assert_eq!(press(true, key, Modifiers::ALT), done, "Alt+{key:?}");
+            assert_eq!(press(false, key, Modifiers::NONE), done, "stock {key:?}");
+        }
+        assert_eq!(
+            press(true, Key::Space, Modifiers::NONE),
+            format!("{:?}", [Action::TogglePlay])
+        );
+        let shown = |one_window| {
+            shortcuts(Locale::English, one_window)
+                .into_iter()
+                .find(|(_, what)| what == "Mute or unmute")
+                .unwrap()
+                .0
+        };
+        assert_eq!(shown(true), "Alt+M");
+        assert_eq!(shown(false), "M");
+        app.backend.shutdown();
     }
 
     #[test]
     fn shortcut_dialog_names_platform_reserved_alternatives() {
         let label = |description: &str| {
-            shortcuts(Locale::English)
+            shortcuts(Locale::English, false)
                 .into_iter()
                 .find(|(_, candidate)| candidate == description)
                 .map(|(keys, _)| keys)

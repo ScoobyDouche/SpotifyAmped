@@ -4387,7 +4387,7 @@ mod tests {
             let button = accessible_node(
                 &tree,
                 if setup {
-                    "Register Spotifast"
+                    "Register SpotifyAmped"
                 } else {
                     "Close banner"
                 },
@@ -4474,7 +4474,7 @@ mod tests {
             let button = accessible_node(
                 &tree,
                 if setup {
-                    "Register Spotifast"
+                    "Register SpotifyAmped"
                 } else {
                     "Not now"
                 },
@@ -4831,7 +4831,7 @@ mod tests {
         app.dialog = Some(Dialog::PersonalAppIntro);
         accessible_frame(&ctx, &mut app, vec![]);
         let tree = accessible_frame(&ctx, &mut app, vec![]);
-        let setup = accessible_node(&tree, "Register Spotifast", Role::Button);
+        let setup = accessible_node(&tree, "Register SpotifyAmped", Role::Button);
         accessible_frame(
             &ctx,
             &mut app,
@@ -5142,13 +5142,13 @@ mod tests {
 
         app.settings.web_client_id = None;
         app.web_app = None;
-        let text = settings_text(&ctx, &mut app, "Spotifast registered");
+        let text = settings_text(&ctx, &mut app, "SpotifyAmped registered");
         assert!(!text.iter().any(|text| text == "Account"));
         assert!(text.iter().any(|text| text.starts_with("No settings for")));
         app.settings.web_client_id = Some("test-client".into());
         app.web_app = Some("test-client".into());
-        let text = settings_text(&ctx, &mut app, "Spotifast registered");
-        assert!(text.iter().any(|text| text == "Spotifast registered"));
+        let text = settings_text(&ctx, &mut app, "SpotifyAmped registered");
+        assert!(text.iter().any(|text| text == "SpotifyAmped registered"));
         app.backend.shutdown();
     }
 
@@ -5158,17 +5158,17 @@ mod tests {
         app.settings.web_client_id = None;
         app.web_app = None;
         let text = settings_text(&ctx, &mut app, "Account");
-        assert!(text.iter().any(|text| text == "Register Spotifast"));
+        assert!(text.iter().any(|text| text == "Register SpotifyAmped"));
 
         app.settings.web_client_id = Some("test-client".into());
         let text = settings_text(&ctx, &mut app, "Account");
-        assert!(text.iter().any(|text| text == "Register Spotifast"));
+        assert!(text.iter().any(|text| text == "Register SpotifyAmped"));
         assert!(text.iter().any(|text| text == "Authorize your Client ID"));
 
         app.web_app = Some("test-client".into());
         let text = settings_text(&ctx, &mut app, "Account");
-        assert!(text.iter().any(|text| text == "Spotifast registered"));
-        assert!(!text.iter().any(|text| text == "Register Spotifast"));
+        assert!(text.iter().any(|text| text == "SpotifyAmped registered"));
+        assert!(!text.iter().any(|text| text == "Register SpotifyAmped"));
         assert!(!text.iter().any(|text| text == "Setup guide"));
         app.backend.shutdown();
     }
@@ -9298,7 +9298,8 @@ mod tests {
                 ..Default::default()
             };
             // Drawn alone, so the click is seen and nothing is downloaded.
-            let _ = ctx.run_ui(input, |ui| crate::ui::show(&mut app, ui));
+            let mut output = ctx.run_ui(input, |ui| crate::ui::show(&mut app, ui));
+            output.textures_delta.clear();
         }
         assert!(
             app.actions.iter().any(
@@ -10381,7 +10382,7 @@ mod tests {
                             "{:?} is cut off at {size:?} in {state:?}",
                             text.galley.job.text
                         );
-                        if text.galley.job.text == "Spotifast" {
+                        if text.galley.job.text == "SpotifyAmped" {
                             title = Some(rect);
                         }
                     }
