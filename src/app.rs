@@ -37911,8 +37911,11 @@ mod tests {
             let mut settled = |app: &mut App, playback, position_ms, minimized| {
                 app.local.playback = playback;
                 app.local.position_ms = position_ms;
+                // A word that fills asks for the fast rate every frame. The
+                // app's own timers run on the real clock and may shorten any
+                // one of them, so the longest of the last few is the rate.
                 let mut delay = Duration::ZERO;
-                for _ in 0..10 {
+                for frame in 0..10 {
                     time += 0.2;
                     let mut input = egui::RawInput {
                         screen_rect: Some(egui::Rect::from_min_size(
@@ -37930,7 +37933,10 @@ mod tests {
                         app.frame_ui(ui);
                     });
                     output.textures_delta.clear();
-                    delay = output.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
+                    if frame >= 5 {
+                        delay = delay
+                            .max(output.viewport_output[&egui::ViewportId::ROOT].repaint_delay);
+                    }
                 }
                 delay
             };
