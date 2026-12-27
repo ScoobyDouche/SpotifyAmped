@@ -12,7 +12,16 @@ Winamp skins.
 > upstream. Everything else Spotifast does is described in
 > [UPSTREAM-README.md](UPSTREAM-README.md).
 
-<!-- Add a screenshot: docs/spotifyamped.png -->
+![SpotifyAmped with the player, equalizer and playlist beside the Media Library](docs/spotifyamped/home.png)
+
+| | |
+|---|---|
+| ![A playlist in a classic Winamp skin](docs/spotifyamped/classic-skin.png) | ![Lyrics in the playlist window, beside an artist page](docs/spotifyamped/lyrics.png) |
+| The whole window wears the skin | Lyrics in the playlist's second tab |
+
+![The Skins page, with Winamp skins to try](docs/spotifyamped/skins.png)
+
+The screenshots use the app's demo data.
 
 ## What it adds
 

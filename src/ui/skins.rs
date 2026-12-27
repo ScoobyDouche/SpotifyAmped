@@ -159,7 +159,7 @@ fn yours(app: &mut App, ui: &mut Ui) {
         .collect();
     let mut cards = vec![Card {
         key: BUILT_IN,
-        label: "Spotifast",
+        label: crate::APP_NAME,
     }];
     cards.extend(kept.iter().map(|choice| Card {
         key: &choice.name,

@@ -343,7 +343,7 @@ fn title_bar(c: &mut Canvas, x: i64, y: i64, active: bool, shade: bool) {
     c.frame((x, y, 275, 14), OUTLINE);
     let color = if active { TEXT } else { DIM };
     if shade {
-        c.text(x + 20, y + 4, "SPOTIFAST", color);
+        c.text(x + 20, y + 4, "SPOTIFYAMPED", color);
         // Shade mode's tiny transport lives in the bar itself.
         let glyphs: [(i64, i64, &str); 6] = [
             (169, 7, "#..#/#.##/####/#.##/#..#"),
@@ -360,7 +360,7 @@ fn title_bar(c: &mut Canvas, x: i64, y: i64, active: bool, shade: bool) {
         display(c, (x + 124, y + 2, 36, 10));
         display(c, (x + 226, y + 4, 17, 7));
     } else {
-        c.text_centred((x, y + 1, 275, 12), "SPOTIFAST", color);
+        c.text_centred((x, y + 1, 275, 12), "SPOTIFYAMPED", color);
         let width = 5 * 10 - 1;
         let start = x + (275 - width) / 2;
         title_lines(c, x + 18, start - 8, y + 5);
@@ -962,7 +962,7 @@ fn preview(skin: &Skin) -> image::RgbaImage {
             }
         }
     };
-    text("SPOTIFAST - A WINAMP SKIN *** ", layout::MARQUEE);
+    text("SPOTIFYAMPED - A WINAMP SKIN *** ", layout::MARQUEE);
     text("320", layout::KBPS);
     text("44", layout::KHZ);
     let volume = layout::VOLUME;

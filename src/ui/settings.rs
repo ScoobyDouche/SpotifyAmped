@@ -1921,7 +1921,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                         .collect();
                     let mut cards = vec![Card {
                         key: BUILT_IN,
-                        label: "Spotifast",
+                        label: crate::APP_NAME,
                     }];
                     cards.extend(kept.iter().map(|index| Card {
                         key: &choices[*index].name,
