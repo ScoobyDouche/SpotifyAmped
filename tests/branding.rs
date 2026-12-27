@@ -35,7 +35,7 @@ fn the_command_reports_its_name_and_passes_the_update_version_check() {
             .unwrap()
             .contains("Usage: spotifyamped")
     );
-    assert_eq!(spotifast::updates::CONFIG.slug, "spotifast");
+    assert_eq!(spotifast::updates::CONFIG.slug, "spotifyamped");
 }
 
 /// The app's name before the rename is gone from everything but the past

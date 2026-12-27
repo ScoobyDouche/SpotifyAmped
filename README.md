@@ -52,7 +52,21 @@ The screenshots use the app's demo data.
   as in upstream's
   [Getting started](https://spotifast.rocks/getting-started/#make-a-spotify-app).
 
-## Build and run
+## Install
+
+For 64-bit Intel and AMD Linux from around 2024 on (glibc 2.39 or newer, such
+as Ubuntu 24.04 or Linux Mint 22):
+
+1. Download `spotifyamped-v…-x86_64-unknown-linux-gnu.tar.gz` from the
+   [latest release](https://github.com/ScoobyDouche/SpotifyAmped/releases/latest)
+   and unpack it.
+2. Run `./install.sh` in the unpacked folder. It needs no password: the app
+   goes in `~/.local/opt/spotifyamped`, with a menu entry and a `spotifyamped`
+   command.
+
+`./install.sh --uninstall` removes it again and keeps your settings.
+
+## Build it yourself
 
 You need Rust (the version in `rust-toolchain.toml` is installed for you by
 rustup) and, on Debian or Ubuntu:
@@ -65,14 +79,6 @@ Then:
     cargo build --release --locked
     ./target/release/spotifyamped
 
-To add it to your app menu:
-
-    install -Dm755 target/release/spotifyamped ~/.local/bin/spotifyamped
-    install -Dm644 packaging/applications/spotifyamped.desktop \
-      ~/.local/share/applications/spotifyamped.desktop
-    install -Dm644 packaging/icons/spotifast.svg \
-      ~/.local/share/icons/hicolor/scalable/apps/spotifast.svg
-
 ## Living beside Spotifast
 
 SpotifyAmped keeps its own settings (`~/.config/spotifyamped`), state
@@ -84,8 +90,16 @@ On its first start, if Spotifast is installed and signed in, SpotifyAmped
 copies Spotifast's settings and state, so your sign-in, skins and Soloist set-up
 carry over. After that each app keeps its own.
 
-SpotifyAmped never updates itself: Spotifast's releases would replace the
-one-window build.
+## Updates
+
+A copy installed from a release updates itself from this repository's
+[releases](https://github.com/ScoobyDouche/SpotifyAmped/releases): it checks
+once a day, downloads a new version in the background and installs it the next
+time you start the app. **Settings > Updates** turns that off or checks right
+away. Every update must carry this project's signature, or it is refused.
+
+A copy you built yourself tells you about new versions but doesn't replace
+itself.
 
 ## Tests
 

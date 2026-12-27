@@ -2498,16 +2498,14 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 locale,
                 "Checks GitHub once a day. No personal data is sent.",
             ),
-        )
-        .when(app.updates_offered()),
+        ),
         RowText::new(
             update_automatically_label.clone(),
             gettext(
                 locale,
                 "Downloads new releases in the background and installs them the next time Spotifast starts.",
             ),
-        )
-        .when(app.updates_offered()),
+        ),
     ];
     if section_matches(&needle, &updates, &update_rows) {
         any_visible = true;
@@ -2588,9 +2586,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 } else {
                     &check_for_updates
                 };
-                if app.updates_offered()
-                    && theme::soft_button(ui, &palette, Some(Icon::Refresh), check_label, false)
-                        .clicked()
+                if theme::soft_button(ui, &palette, Some(Icon::Refresh), check_label, false)
+                    .clicked()
                     && !app.update_checking
                 {
                     app.actions.push(Action::CheckForUpdates);

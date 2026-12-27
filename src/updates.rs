@@ -33,15 +33,15 @@ use std::sync::Mutex;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Where the release files are.
-const DOWNLOADS: &str = "https://github.com/crmne/spotifast/releases/download";
+const DOWNLOADS: &str = "https://github.com/ScoobyDouche/SpotifyAmped/releases/download";
 
 type UpdaterCache = Mutex<Option<(crate::settings::ProxyConfig, Updater)>>;
 static UPDATER: UpdaterCache = Mutex::new(None);
 
 pub const CONFIG: UpdateConfig = UpdateConfig {
     macos: MacConfig {
-        bundle_ids: &["rocks.spotifast.Spotifast"],
-        executable_names: &["Spotifast"],
+        bundle_ids: &["io.github.scoobydouche.SpotifyAmped"],
+        executable_names: &["SpotifyAmped"],
         legacy_bundle_names: &[],
     },
     // Releases publish an Ed25519 signature for checksums.txt. Require it
@@ -52,9 +52,9 @@ pub const CONFIG: UpdateConfig = UpdateConfig {
     // next one.
     appimage: true,
     ..UpdateConfig::new(
-        "crmne/spotifast",
-        "Spotifast",
-        "spotifast",
+        "ScoobyDouche/SpotifyAmped",
+        crate::APP_NAME,
+        crate::APP_ID,
         env!("CARGO_PKG_VERSION"),
     )
 };
@@ -250,7 +250,10 @@ pub fn notice(updater: &Updater, reason: &Unsupported, version: &str) -> Notice 
             rpm_vendor,
             has_repository,
             saved,
-        ),
+        )
+        // The other routes lead to the original Spotifast's packages, which
+        // would put it in this build's place. The release page is offered.
+        .filter(|route| matches!(route, Route::Managed { .. })),
     }
 }
 
@@ -699,7 +702,7 @@ mod tests {
         assert_eq!(
             flatpak.download(),
             Some(
-                "https://github.com/crmne/spotifast/releases/download/v0.18.0/spotifast-v0.18.0-x86_64.flatpak"
+                "https://github.com/ScoobyDouche/SpotifyAmped/releases/download/v0.18.0/spotifast-v0.18.0-x86_64.flatpak"
             )
         );
         assert_eq!(
@@ -718,7 +721,7 @@ mod tests {
         assert_eq!(
             flatpak_arm.download(),
             Some(
-                "https://github.com/crmne/spotifast/releases/download/v0.18.0/spotifast-v0.18.0-aarch64.flatpak"
+                "https://github.com/ScoobyDouche/SpotifyAmped/releases/download/v0.18.0/spotifast-v0.18.0-aarch64.flatpak"
             )
         );
         assert_eq!(

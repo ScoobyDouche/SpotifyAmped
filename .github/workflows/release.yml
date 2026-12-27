@@ -1,0 +1,80 @@
+# Builds, signs and publishes a release when a version tag is pushed. The
+# tag must match Cargo.toml's version, and packaging/release-notes needs a
+# file for it. The app's updater accepts only a signed checksums.txt.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  TARGET: x86_64-unknown-linux-gnu
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag, the version and the notes must agree
+        run: |
+          version=$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)
+          test "$GITHUB_REF_NAME" = "v$version"
+          test -s "packaging/release-notes/$GITHUB_REF_NAME.md"
+      - name: Build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libpipewire-0.3-dev libxkbcommon-dev \
+            libwayland-dev libgl1-mesa-dev cmake libclang-dev
+      # No compiler cache: what is published is built from source alone.
+      - run: cargo build --release --locked --target "$TARGET"
+      - run: packaging/release.sh "target/$TARGET/release/spotifyamped" "${GITHUB_REF_NAME#v}" "$TARGET"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    # Only this job, and only for v* tags, can read the signing key.
+    environment: release-signing
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - name: Sign the checksums
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          umask 077
+          printf '%s\n' "$UPDATE_SIGNING_KEY" > "$RUNNER_TEMP/key.pem"
+          public=$(openssl pkey -in "$RUNNER_TEMP/key.pem" -pubout -outform DER | tail -c 32 | xxd -p -c 64)
+          test "$public" = "$(cat assets/update-public-key.hex)"
+          cd dist
+          sha256sum -- *.tar.gz > checksums.txt
+          openssl pkeyutl -sign -rawin -inkey "$RUNNER_TEMP/key.pem" -in checksums.txt -out checksums.txt.sig
+          rm "$RUNNER_TEMP/key.pem"
+          test "$(stat -c %s checksums.txt.sig)" = 64
+      # A draft until every file is up, so no copy sees half a release.
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --draft \
+            --title "SpotifyAmped ${GITHUB_REF_NAME#v}" \
+            --notes-file "packaging/release-notes/$GITHUB_REF_NAME.md" \
+            dist/*.tar.gz dist/checksums.txt dist/checksums.txt.sig
+          gh release edit "$GITHUB_REF_NAME" --draft=false --latest

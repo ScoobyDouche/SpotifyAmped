@@ -17881,8 +17881,7 @@ impl App {
     /// Not on a metered connection or without internet: the check waits for
     /// a connection that will do, and checking by hand still works.
     fn update_check_due(&self) -> bool {
-        self.updates_offered()
-            && self.settings.check_for_updates
+        self.settings.check_for_updates
             && !self.offline
             && !self.downloads_wait()
             && self
@@ -17890,15 +17889,8 @@ impl App {
                 .is_none_or(|at| at.elapsed() >= crate::updates::CHECK_INTERVAL)
     }
 
-    /// Whether releases of the stock Spotifast are any use here. The
-    /// one-window build is not one of them: installing one would replace it.
-    pub fn updates_offered(&self) -> bool {
-        !self.one_window
-    }
-
     fn check_for_updates(&mut self, manual: bool) {
-        if !self.updates_offered()
-            || self.update_checking
+        if self.update_checking
             || (self.offline && self.update_source.is_github())
             || !matches!(
                 self.update_download,
@@ -18486,8 +18478,7 @@ impl App {
             deadlines.push(self.last_eviction + EVICT_EVERY);
         }
         // A check or a download on its way wakes the app when it answers.
-        if self.updates_offered()
-            && self.settings.check_for_updates
+        if self.settings.check_for_updates
             && !self.offline
             && !self.downloads_wait()
             && !self.update_checking
@@ -25671,19 +25662,20 @@ mod tests {
         app.backend.shutdown();
     }
 
-    /// An update would put the stock Spotifast in this build's place.
+    /// Updates come from this fork's own releases, never the original's,
+    /// which would take this build's place.
     #[test]
-    fn our_build_never_looks_for_updates() {
-        let ctx = egui::Context::default();
+    fn our_build_updates_from_its_own_releases() {
         let mut app = test_app("one-window-updates");
         app.one_window = true;
         app.settings.check_for_updates = true;
         app.last_update_check = None;
+        assert!(app.update_check_due());
+        app.settings.check_for_updates = false;
         assert!(!app.update_check_due());
-        app.apply(Action::CheckForUpdates, &ctx);
-        assert!(!app.update_checking);
-        app.one_window = false;
-        assert!(app.update_check_due(), "stock behaviour is unchanged");
+        let config = crate::updates::CONFIG;
+        assert_eq!(config.repository, "ScoobyDouche/SpotifyAmped");
+        assert_eq!(config.slug, crate::APP_ID);
         app.backend.shutdown();
     }
 
@@ -37058,7 +37050,7 @@ mod tests {
         // Where the app follows the system's word on reaching the internet.
         app.follows_reachability = true;
         app.update = Some(crate::updates::Release {
-            version: "0.999.0".into(),
+            version: "1.999.0".into(),
             url: "https://example.invalid/release".into(),
             published_at: None,
         });
@@ -37165,7 +37157,7 @@ mod tests {
         app.settings.update_automatically = true;
         app.settings.check_for_updates = false;
         app.update = Some(crate::updates::Release {
-            version: "0.999.0".into(),
+            version: "1.999.0".into(),
             url: "https://example.invalid/release".into(),
             published_at: None,
         });
