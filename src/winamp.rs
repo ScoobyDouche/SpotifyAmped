@@ -583,6 +583,15 @@ impl WinampState {
         }
     }
 
+    /// Drops a deleted skin from the list at once. A listing under way may
+    /// have seen it, so its answer is not waited for.
+    pub fn forget_choice(&mut self, name: &str) {
+        self.choices.retain(|choice| choice.name != name);
+        self.choices_generation += 1;
+        self.listing = None;
+        self.choices_listed = None;
+    }
+
     /// Takes a finished listing, if there is one.
     pub fn poll_choices(&mut self) {
         let Some(receiver) = self.listing.as_ref() else {

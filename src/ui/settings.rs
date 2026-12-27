@@ -16,7 +16,7 @@ const PLAYBACK_DIRTY_ID: &str = "playback-settings-dirty";
 pub(crate) const PERSONAL_APP_FOCUS_ID: &str = "focus-personal-app-setup";
 const SETTINGS_FILTER_ID: &str = "settings-filter";
 
-use super::skin_cards::{self, Card};
+use super::skin_cards::{self, Card, Pick};
 use crate::skin_previews::BUILT_IN;
 
 /// Whether a settings row matches the filter query (case-insensitive).
@@ -1922,24 +1922,34 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     let mut cards = vec![Card {
                         key: BUILT_IN,
                         label: crate::APP_NAME,
+                        deletable: false,
                     }];
                     cards.extend(kept.iter().map(|index| Card {
                         key: &choices[*index].name,
                         label: choices[*index].label(),
+                        deletable: true,
                     }));
                     // With a Windows Media Player skin on, nothing here is.
                     let current = match showing {
                         None => Some(0),
                         Some(index) => kept.iter().position(|kept| *kept == index).map(|at| at + 1),
                     };
-                    let picked =
-                        skin_cards::grid(ui, &palette, &mut app.winamp.previews, &cards, current);
-                    if let Some(picked) = picked {
-                        app.actions.push(Action::SetSkin(
-                            picked
-                                .checked_sub(1)
-                                .map(|at| choices[kept[at]].name.clone()),
-                        ));
+                    let picked = skin_cards::grid(
+                        ui,
+                        &palette,
+                        locale,
+                        &mut app.winamp.previews,
+                        &cards,
+                        current,
+                    );
+                    let named =
+                        |at: usize| at.checked_sub(1).map(|at| choices[kept[at]].name.clone());
+                    match picked {
+                        Some(Pick::Wear(at)) => app.actions.push(Action::SetSkin(named(at))),
+                        Some(Pick::Delete(at)) => {
+                            app.actions.extend(named(at).map(Action::DeleteSkin));
+                        }
+                        None => {}
                     }
                 });
             }
@@ -1992,6 +2002,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                             .map(|index| Card {
                                 key: &choices[*index].name,
                                 label: choices[*index].label(),
+                                deletable: !crate::skin::SHIPPED
+                                    .contains(&choices[*index].name.as_str()),
                             })
                             .collect();
                         let current =
@@ -1999,13 +2011,20 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                         let picked = skin_cards::grid(
                             ui,
                             &palette,
+                            locale,
                             &mut app.winamp.previews,
                             &cards,
                             current,
                         );
-                        if let Some(picked) = picked {
-                            app.actions
-                                .push(Action::SetSkin(Some(choices[kept[picked]].name.clone())));
+                        let named = |at: usize| choices[kept[at]].name.clone();
+                        match picked {
+                            Some(Pick::Wear(at)) => {
+                                app.actions.push(Action::SetSkin(Some(named(at))));
+                            }
+                            Some(Pick::Delete(at)) => {
+                                app.actions.push(Action::DeleteSkin(named(at)));
+                            }
+                            None => {}
                         }
                     }
                 });

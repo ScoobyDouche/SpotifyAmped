@@ -226,6 +226,8 @@ base64 = "0.22"
 rfd = "0.17.2"
 rand = "0.9"
 open = "5"
+# Deleting a skin moves it to the desktop's trash, never past it.
+trash = { version = "5.4", default-features = false, features = ["coinit_apartmentthreaded", "freedesktop"] }
 percent-encoding = "2"
 urlencoding = "2"
 jiff = "1.0"

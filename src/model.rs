@@ -1646,6 +1646,8 @@ pub enum Action {
     },
     /// Select a skin, or the built-in skin for `None`.
     SetSkin(Option<String>),
+    /// Move a skin in the skins folder to the trash, by its file name.
+    DeleteSkin(String),
     /// Search the skin collection for what is typed, or get more results.
     SearchSkins {
         more: bool,

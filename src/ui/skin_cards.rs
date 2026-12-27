@@ -8,8 +8,10 @@
 
 use egui::{Color32, CornerRadius, Rect, Sense, StrokeKind, Ui, pos2, vec2};
 
+use crate::i18n::{Locale, gettext};
 use crate::skin_previews::{SkinPreviews, Thumb};
-use crate::theme::{self, Palette};
+use crate::theme::{self, Icon, Palette};
+use crate::ui::widgets;
 
 /// The narrowest a card may be before a column goes.
 const MIN_CARD_WIDTH: f32 = 148.0;
@@ -26,6 +28,15 @@ const RING: f32 = 2.0;
 pub struct Card<'a> {
     pub key: &'a str,
     pub label: &'a str,
+    /// Whether it is a file of the skins folder, which can be deleted.
+    pub deletable: bool,
+}
+
+/// What was asked of a card, by its place among them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pick {
+    Wear(usize),
+    Delete(usize),
 }
 
 /// How the cards fit a width.
@@ -99,14 +110,16 @@ fn paint_label(ui: &Ui, palette: &Palette, rect: Rect, label: &str, selected: bo
         .galley(crate::bidi::galley_pos(line, &galley), galley, color);
 }
 
-/// Draws the cards and says which was clicked.
+/// Draws the cards and says which was clicked, or deleted from its
+/// right-click menu.
 pub fn grid(
     ui: &mut Ui,
     palette: &Palette,
+    locale: Locale,
     previews: &mut SkinPreviews,
     cards: &[Card<'_>],
     current: Option<usize>,
-) -> Option<usize> {
+) -> Option<Pick> {
     let grid = Grid::fit(ui.available_width());
     let size = vec2(ui.available_width(), grid.height(cards.len()));
     let (area, _) = ui.allocate_exact_size(size, Sense::hover());
@@ -128,7 +141,21 @@ pub fn grid(
             response.scroll_to_me(None);
         }
         if response.clicked() {
-            clicked = Some(index);
+            clicked = Some(Pick::Wear(index));
+        }
+        if card.deletable {
+            fastframe_ui::Menu::new()
+                .id(id.with("menu"))
+                .show_context(&response, |ui| {
+                    if widgets::menu_item(
+                        ui,
+                        palette,
+                        Some(Icon::Trash),
+                        &gettext(locale, "Delete skin"),
+                    ) {
+                        clicked = Some(Pick::Delete(index));
+                    }
+                });
         }
         if !ui.is_rect_visible(rect) {
             continue;
@@ -206,6 +233,7 @@ mod tests {
             .map(|name| Card {
                 key: name,
                 label: name,
+                deletable: true,
             })
             .collect();
         let palette = crate::theme::Palette::dark();
@@ -230,7 +258,14 @@ mod tests {
                 egui::ScrollArea::vertical()
                     .vertical_scroll_offset(frame as f32 * 80.0)
                     .show(ui, |ui| {
-                        grid(ui, &palette, &mut previews, &cards, Some(3));
+                        grid(
+                            ui,
+                            &palette,
+                            Locale::English,
+                            &mut previews,
+                            &cards,
+                            Some(3),
+                        );
                     });
             });
             let spent = started.elapsed();

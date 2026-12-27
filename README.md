@@ -35,7 +35,7 @@ The screenshots use the app's demo data.
 - **Skins search.** **Skins** in the sidebar finds Winamp skins in the
   [Internet Archive's Winamp skin collection](https://archive.org/details/winampskins)
   and puts one on with a click. Downloads are size-limited and checked before
-  they are unpacked.
+  they are unpacked. Right-click one of your skins to move it to the trash.
 - **Skins that are missing pieces still work.** A skin whose equalizer art
   stops short borrows the missing sliders from the built-in skin; a skin
   without a library frame gets the built-in one.

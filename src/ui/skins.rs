@@ -3,7 +3,7 @@
 
 use egui::{Color32, CornerRadius, Rect, Sense, StrokeKind, Ui, pos2, vec2};
 
-use super::skin_cards::{self, Card};
+use super::skin_cards::{self, Card, Pick};
 use super::widgets;
 use crate::app::App;
 use crate::i18n::gettext;
@@ -160,10 +160,12 @@ fn yours(app: &mut App, ui: &mut Ui) {
     let mut cards = vec![Card {
         key: BUILT_IN,
         label: crate::APP_NAME,
+        deletable: false,
     }];
     cards.extend(kept.iter().map(|choice| Card {
         key: &choice.name,
         label: choice.label(),
+        deletable: true,
     }));
     let current = match &app.settings.skin {
         None => Some(0),
@@ -172,11 +174,20 @@ fn yours(app: &mut App, ui: &mut Ui) {
             .position(|choice| choice.name == *name)
             .map(|at| at + 1),
     };
-    let picked = skin_cards::grid(ui, &palette, &mut app.winamp.previews, &cards, current);
+    let picked = skin_cards::grid(
+        ui,
+        &palette,
+        app.locale,
+        &mut app.winamp.previews,
+        &cards,
+        current,
+    );
     app.winamp.previews.finish();
-    if let Some(picked) = picked {
-        let name = picked.checked_sub(1).map(|at| kept[at].name.clone());
-        app.actions.push(Action::SetSkin(name));
+    let named = |at: usize| at.checked_sub(1).map(|at| kept[at].name.clone());
+    match picked {
+        Some(Pick::Wear(at)) => app.actions.push(Action::SetSkin(named(at))),
+        Some(Pick::Delete(at)) => app.actions.extend(named(at).map(Action::DeleteSkin)),
+        None => {}
     }
 }
 

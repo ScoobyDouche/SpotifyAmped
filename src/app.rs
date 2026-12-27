@@ -17472,6 +17472,9 @@ impl App {
                 self.settings.random_skin = false;
                 self.settings_dirty = true;
             }
+            Action::DeleteSkin(name) => self.delete_skin(&name, |path| {
+                trash::delete(path).map_err(|error| error.to_string())
+            }),
             Action::SetRandomSkin(random) => {
                 self.settings.random_skin = random;
                 self.settings_dirty = true;
@@ -17802,6 +17805,34 @@ impl App {
             public: public
                 .filter(|public| original.is_none_or(|playlist| playlist.public != Some(*public))),
         }
+    }
+
+    /// Moves a skin out of the skins folder with `discard`, and takes it off
+    /// first if it is worn. One that cannot be moved stays, worn or not.
+    fn delete_skin(
+        &mut self,
+        name: &str,
+        discard: impl FnOnce(&std::path::Path) -> Result<(), String>,
+    ) {
+        // The name of something in the folder, never a way out of it.
+        if std::path::Path::new(name).file_name() != Some(std::ffi::OsStr::new(name)) {
+            return;
+        }
+        let path = self.dirs.skins_dir().join(name);
+        if let Err(error) = discard(&path) {
+            log::warn!("could not move the skin {name:?} to the trash: {error}");
+            self.toast_error(gettext(
+                self.locale,
+                "Couldn't move the skin to the trash. It is still in your skins folder.",
+            ));
+            return;
+        }
+        self.winamp.forget_choice(name);
+        if self.settings.skin.as_deref() == Some(name) {
+            self.settings.skin = None;
+            self.settings_dirty = true;
+        }
+        self.toast(gettext(self.locale, "Skin moved to the trash"));
     }
 
     pub fn toast(&mut self, message: impl Into<String>) {
@@ -34128,6 +34159,40 @@ mod tests {
         // An id with no picture stays without one.
         app.set_user_image("nobody".into(), None);
         assert_eq!(app.user_images.get("nobody"), Some(&None));
+        app.backend.shutdown();
+    }
+
+    /// Deleting a skin takes it off and out of the list; one that cannot be
+    /// moved stays as it was, and no name reaches outside the folder.
+    #[test]
+    fn a_deleted_skin_leaves_the_list_and_the_player() {
+        let mut app = test_app("delete-skin");
+        let skins = app.dirs.skins_dir();
+        std::fs::create_dir_all(&skins).unwrap();
+        for name in ["A.wsz", "B.wsz"] {
+            std::fs::write(skins.join(name), b"skin").unwrap();
+        }
+        app.winamp.choices = crate::winamp::list_skins(&skins);
+        app.settings.skin = Some("A.wsz".into());
+        let remove =
+            |path: &std::path::Path| std::fs::remove_file(path).map_err(|error| error.to_string());
+
+        app.delete_skin("A.wsz", |_| Err("no trash here".into()));
+        assert_eq!(app.settings.skin.as_deref(), Some("A.wsz"));
+        assert_eq!(app.winamp.choices.len(), 2);
+        assert_eq!(app.toasts.last().unwrap().kind, ToastKind::Error);
+
+        app.delete_skin("B.wsz", remove);
+        assert_eq!(app.settings.skin.as_deref(), Some("A.wsz"), "still worn");
+        app.delete_skin("A.wsz", remove);
+        assert_eq!(app.settings.skin, None, "back to the built-in one");
+        assert!(app.settings_dirty);
+        assert!(app.winamp.choices.is_empty());
+        assert!(crate::winamp::list_skins(&skins).is_empty());
+
+        for name in ["../settings.json", "", "..", "/etc/hosts"] {
+            app.delete_skin(name, |path| panic!("{name:?} reached {path:?}"));
+        }
         app.backend.shutdown();
     }
 

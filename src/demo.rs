@@ -9245,6 +9245,100 @@ mod tests {
     }
 
     /// The Skins page is a click away, and a click on a result asks for it.
+    /// A right-click on one of your own skins offers to delete it; the
+    /// built-in one has no such menu.
+    #[test]
+    fn your_own_skins_can_be_deleted_from_the_skins_page() {
+        use egui::accesskit::Role;
+        let size = egui::vec2(1400.0, 900.0);
+        let (ctx, mut app) = accessible_app("skins-delete");
+        let folder = app.dirs.skins_dir();
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("Mine.wsz"), b"skin").unwrap();
+        app.skin_search.show_results("", vec![], 0);
+        app.open(Page::Skins);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !app
+            .winamp
+            .choices
+            .iter()
+            .any(|skin| skin.name == "Mine.wsz")
+        {
+            assert!(std::time::Instant::now() < deadline, "not listed");
+            docked_frame(&ctx, &mut app, size);
+            app.winamp.poll_choices();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let draw = |app: &mut App, events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                events,
+                ..Default::default()
+            };
+            // Drawn alone, so the actions are seen and nothing is deleted.
+            let mut output = ctx.run_ui(input, |ui| crate::ui::show(app, ui));
+            output.textures_delta.clear();
+            output
+                .platform_output
+                .accesskit_update
+                .expect("accessibility is on")
+        };
+        let place = |tree: &egui::accesskit::TreeUpdate, label: &str, role: Role| {
+            let id = accessible_node(tree, label, role);
+            let bounds = tree
+                .nodes
+                .iter()
+                .find(|(node, _)| *node == id)
+                .and_then(|(_, node)| node.bounds())
+                .expect("it has a place");
+            egui::pos2(
+                ((bounds.x0 + bounds.x1) / 2.0) as f32,
+                ((bounds.y0 + bounds.y1) / 2.0) as f32,
+            )
+        };
+        let offered = |tree: &egui::accesskit::TreeUpdate| {
+            tree.nodes
+                .iter()
+                .any(|(_, node)| node.label() == Some("Delete skin"))
+        };
+
+        let tree = draw(&mut app, vec![]);
+        let builtin = place(&tree, crate::APP_NAME, Role::RadioButton);
+        draw(
+            &mut app,
+            pointer_click(builtin, egui::PointerButton::Secondary),
+        );
+        assert!(!offered(&draw(&mut app, vec![])));
+
+        let tree = draw(&mut app, vec![]);
+        let mine = place(&tree, "Mine", Role::RadioButton);
+        draw(
+            &mut app,
+            pointer_click(mine, egui::PointerButton::Secondary),
+        );
+        let tree = draw(&mut app, vec![]);
+        let delete = place(&tree, "Delete skin", Role::MenuItem);
+        app.actions.clear();
+        draw(
+            &mut app,
+            pointer_click(delete, egui::PointerButton::Primary),
+        );
+        draw(&mut app, vec![]);
+        assert!(
+            app.actions
+                .iter()
+                .any(|action| matches!(action, Action::DeleteSkin(name) if name == "Mine.wsz")),
+            "{:?}",
+            app.actions
+        );
+        assert!(
+            !app.actions
+                .iter()
+                .any(|action| matches!(action, Action::SetSkin(_)))
+        );
+        app.backend.shutdown();
+    }
+
     #[test]
     fn a_found_skin_is_one_click_from_the_library() {
         use crate::skin_search::Found;
